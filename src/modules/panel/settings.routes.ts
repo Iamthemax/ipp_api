@@ -3,8 +3,8 @@ import { Api } from '../../http/api';
 import { panelOf } from '../../http/auth';
 import { ok } from '../../http/respond';
 import { uuid } from '../../lib/text';
-import { helpSettings, rejectionSettings, supportSettings, welcomeSettings } from '../../program/settings';
-import { batchSizeBody, helpBody, rejectionBody, supportBody, welcomeBody } from './settings.schemas';
+import { helpSettings, supportSettings, welcomeSettings } from '../../program/settings';
+import { batchSizeBody, helpBody, supportBody, welcomeBody } from './settings.schemas';
 import { batchRules, batchSizes, CENTRE_NOT_FOUND, centreOf, saveSettings } from './settings.service';
 
 /*
@@ -124,31 +124,3 @@ api.put(
   },
 );
 
-api.get(
-  '/manage/centres/:centreId/settings/rejection',
-  {
-    ...read,
-    summary: "Whether a submitted form of the centre's students can be sent back to the candidate (e-mail, correction, resubmission)",
-    returns: '{ enabled, updated_at, updated_by }',
-  },
-  async ({ res, params }) => ok(res, await rejectionSettings(await centreOf(params.centreId))),
-);
-api.put(
-  '/manage/centres/:centreId/settings/rejection',
-  {
-    ...edit,
-    summary:
-      'Switches "Enable Rejection Email Notification and Resubmission" on or off for the centre. Forms already with their candidate stay there until resubmitted.',
-    returns: '{ enabled, updated_at, updated_by }',
-    body: rejectionBody,
-  },
-  async ({ req, res, params, body }) => {
-    const centre = await centreOf(params.centreId);
-    await saveSettings(req, panelOf(res), centre, 'rejection', { enabled: body.enabled });
-    ok(
-      res,
-      await rejectionSettings(centre),
-      body.enabled ? 'Rejection email and resubmission switched on' : 'Rejection email and resubmission switched off',
-    );
-  },
-);

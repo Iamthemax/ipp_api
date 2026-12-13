@@ -59,7 +59,7 @@ Then, as Super Admin, open **Approvals → Officers**. "Districts without an off
    Admin). Only a centre login fills in students' forms and receives the "approved" notifications of its batches.
    - Manage → Roles → Add role, e.g. "Centre Auditor", with at least: `dashboard.view`, `students.view`,
      `students.create` (New student), `students.edit`, `documents.view`, `documents.verify`, `approval.approve`,
-     `approval.return`, `batches.view`, `batches.create`, `batches.edit` ("Edit and add students": a batch made with
+     `batches.view`, `batches.create`, `batches.edit` ("Edit and add students": a batch made with
      fewer students than the batch size starts only once "Add candidates" completes it), `batches.size` ("Set the batch
      size": its own centre's batch size under Settings, none of the centre's other settings), `technologies.view` and
      `technologies.edit` ("Technologies of a centre": the centre's own technologies, and Add technology).
@@ -67,7 +67,8 @@ Then, as Super Admin, open **Approvals → Officers**. "Districts without an off
      Super Admin unless the centres should start their own batches.
    - **Final approved candidates: View** (`final_approved.view`) decides whether this login sees the final approval:
      the "Final approved" stage, filter and counts, the last step of the history, and the bell. Without it a final
-     approved student shows as still "With Head Office" (or "With Super Admin" while Head Office approval is off).
+     approved student shows as still with the last level that is on ("With Head Office", or "With COEP" while Head Office
+     approval is off).
      Migration 0022 gives it to every role there is; a role made afterwards has it only if ticked.
    - **Technologies are centre-wise** (migrations 0021, 0024): every technology of the live database is SMG-01's. Each
      centre's own login adds its technologies (Masters → Technologies → Add technology); the Super Admin adds one with

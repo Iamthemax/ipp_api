@@ -1,5 +1,8 @@
 import { Api } from '../../http/api';
+import { can, NOT_ALLOWED, panelOf } from '../../http/auth';
+import { AppError } from '../../http/errors';
 import { created, ok } from '../../http/respond';
+import { MASTERS, TECHNOLOGY_PICKERS } from './access';
 import { by } from './common.service';
 import { kindParams, newOptionBody, optionListQuery, optionParams, updateOptionBody } from './options.schemas';
 import { optionsService } from './options.service';
@@ -13,6 +16,7 @@ optionsApi.get(
   '/manage/masters',
   {
     auth: 'panel',
+    can: MASTERS,
     summary: 'The dropdown lists of the form, with how many entries each has',
     returns: 'MasterKind[] { kind, name, count, active, can_add, can_delete, stored_as }',
   },
@@ -23,13 +27,18 @@ optionsApi.get(
   '/manage/masters/:kind',
   {
     auth: 'panel',
-    summary: 'The choices of a list (CASTE, GENDER, …, or FIELD:<key> of an own dropdown field)',
+    can: [...MASTERS, ...TECHNOLOGY_PICKERS],
+    summary:
+      'The choices of a list (CASTE, GENDER, …, or FIELD:<key> of an own dropdown field). Without masters.view or ' +
+      'masters.edit: the TECHNOLOGY list only (Technologies and the batch pages)',
     returns: `${OPTION}[], with paging`,
     params: kindParams,
     notFound: 'List not found',
     query: optionListQuery,
   },
   async ({ res, params, query }) => {
+    const user = panelOf(res);
+    if (params.kind !== 'TECHNOLOGY' && !MASTERS.some((p) => can(user, p))) throw AppError.forbidden(NOT_ALLOWED);
     const { items, meta } = await optionsService.list(params.kind, query);
     ok(res, items, undefined, meta);
   },

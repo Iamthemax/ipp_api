@@ -1,5 +1,6 @@
 import type { PanelUser } from '../../http/auth';
 import { nextStage, previousStage, type Chain, type OfficerStage } from '../../program/chain';
+import { DISABILITY_ABOVE_40 } from '../../program/constants';
 
 /*
  * The officers' approval chain (docs/OFFICER_APPROVALS.md), with Sarthi's rules (sarthi_api ipp-access.ts) over IPP's own
@@ -90,7 +91,8 @@ export const FORMS = `(
   SELECT p.id, p.registration_code AS "registrationId", p.registration_number AS "registrationNumber",
          s.full_name AS "name", s.mobile, s.email,
          coalesce(oc.name_mr, oc.name_en, nullif(p.data ->> 'caste_id', '')) AS "category", ce.name AS "centre",
-         coalesce(ot.name_en, nullif(p.data ->> 'technology', '')) AS "technology",
+         coalesce(ot.name_en, nullif(p.data ->> 'technology', '')) AS "technology", p.data ->> 'gender' AS "gender",
+         p.data ->> '${DISABILITY_ABOVE_40}' AS "disability",
          ${stageName('p.approval_stage')} AS "stage", p.approval_stage AS "dbStage",
          coalesce(p.stage_updated_at, p.updated_at) AS "stageUpdatedAt", p.batch_id AS "batchId",
          GREATEST(${rankOf('p.approval_stage')}, coalesce(ev.rank, 0)) AS "reached", ev.last AS "stageEvent"

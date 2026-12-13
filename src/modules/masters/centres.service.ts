@@ -1,6 +1,7 @@
 import { one, pool, rows, transaction, type Db } from '../../db/pool';
 import { AppError } from '../../http/errors';
 import { contains, offset, pageMeta } from '../../lib/paging';
+import { centreSql, type Centres } from '../../program/scope';
 import {
   assertNotHeld,
   countsSql,
@@ -63,9 +64,15 @@ const SORT: Record<CentreListQuery['sortBy'], string> = {
   createdAt: 'c.created_at',
   updatedAt: 'c.updated_at',
 };
+/*
+ * What keeps a center from being deleted: its students' forms (also of students in Trash: Trash marks the account, the form
+ * stays), its batches, and the users given it (who would otherwise sign in to see nothing; inactive ones too, as they may
+ * be made active again). A user of every center (all_centres) is not given one.
+ */
 const HELD_BY = {
   forms: 'FROM applications x WHERE x.centre_id = c.id AND x.deleted_at IS NULL',
   batches: 'FROM batches x WHERE x.centre_id = c.id AND x.deleted_at IS NULL',
+  users: 'FROM panel_user_centres x JOIN panel_users u ON u.id = x.user_id WHERE x.centre_id = c.id AND u.deleted_at IS NULL',
 };
 
 const NAME_TAKEN = 'A center with this name already exists in the selected district';
@@ -118,7 +125,8 @@ async function assertNameFree(db: Db, districtId: string, name: string, exceptId
 }
 
 export const centresService = {
-  async list(q: CentreListQuery) {
+  /* `only`: just these centres (a user's own); null = every centre. */
+  async list(q: CentreListQuery, only: Centres = null) {
     if (q.stateId) await knownParent(pool, 'state', q.stateId, 'stateId');
     if (q.districtId) await knownParent(pool, 'district', q.districtId, 'districtId');
     const params: unknown[] = [];
@@ -126,6 +134,7 @@ export const centresService = {
     if (q.stateId) where += ` AND d.state_id = $${params.push(q.stateId)}`;
     if (q.districtId) where += ` AND c.district_id = $${params.push(q.districtId)}`;
     if (q.isActive !== undefined) where += ` AND c.is_active = ${q.isActive}`;
+    where += centreSql(only, 'c.id', params);
     if (q.search) {
       const n = `$${params.push(contains(q.search))}`;
       where += ` AND (c.name ILIKE ${n} OR c.code ILIKE ${n} OR d.name ILIKE ${n})`;

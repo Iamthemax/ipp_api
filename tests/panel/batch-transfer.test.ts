@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pool, rows } from '../../src/db/pool';
-import { mailer } from '../../src/services/mailer';
 import { closeDatabase, resetDatabase } from '../helpers/db';
 import { districtId, makeApplication, makeBatch, makeCentre, makePanelUser, request, type TestPanelUser } from '../helpers/factory';
-import { applicationRow, audits, get, post, put, setBatchSize, setStage, UNKNOWN_ID } from './helpers';
+import { applicationRow, audits, get, post, sentBackBefore, setBatchSize, setStage, UNKNOWN_ID } from './helpers';
 
 /*
  * Change Batch (POST /manage/applicants/:id/batch) and the batch transfer history: an ADMIN moves a student who is back with
@@ -195,11 +194,9 @@ describe('moving a student sent back by the Divisional Officer', () => {
     expect(await rows(`SELECT 1 FROM batch_transfers`)).toEqual([]);
   });
 
-  it('is allowed while the candidate corrects the form', async () => {
+  it('is allowed while a return to the candidate made before is still open', async () => {
     const s = await makeApplication('RETURNED', { centre, by: admin, batch: from });
-    await put(`/manage/centres/${centre}/settings/rejection`, admin.token, { enabled: true });
-    vi.spyOn(mailer, 'sendFormReturned').mockResolvedValue('SENT');
-    expect((await post(`/manage/applicants/${s.student.id}/return`, admin.token, { reason: 'Upload the photo again' })).status).toBe(200);
+    await sentBackBefore(s.student.id, admin, 'Upload the photo again');
     expect((await move(s.student.id, to)).status).toBe(200);
     expect((await applicationRow(s.student.id)).batch_id).toBe(to);
   });

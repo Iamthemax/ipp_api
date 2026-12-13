@@ -36,13 +36,13 @@ api.post(
   {
     auth: 'panel', can: 'batches.create',
     summary:
-      'Makes a batch of approved students of one district, at most as many as its batch size (fewer leaves free places), and sends it to the Divisional Officer',
+      'Makes a batch of approved students of one district, at most as many as its batch size (fewer leaves free places), and sends it to the first officer level that is on',
     returns: 'BatchDetail',
     body: createBatchBody,
     status: 201,
   },
   async ({ req, res, body }) =>
-    created(res, await shown(res, await createBatch(req, panelOf(res), body)), 'Batch created and sent to the Divisional Officer'),
+    created(res, await shown(res, await createBatch(req, panelOf(res), body)), 'Batch created and sent for officer approval'),
 );
 
 api.get(
@@ -86,14 +86,14 @@ api.post(
   {
     auth: 'panel', can: 'batches.edit', scope: { batch: 'id' },
     summary:
-      'Add Candidates: fills the free places of a batch that has not started with approved students waiting for a batch, of its district, every document verified (409 beyond its saved size), and sends them to the Divisional Officer',
+      'Add Candidates: fills the free places of a batch that has not started with approved students waiting for a batch, of its district, every document verified (409 beyond its saved size), and sends them to the first officer level that is on',
     returns: 'BatchDetail',
     params: batchParams,
     notFound: NOT_FOUND,
     body: addMembersBody,
   },
   async ({ req, res, params, body }) =>
-    ok(res, await shown(res, await addMembers(req, panelOf(res), params.id, body.ids)), 'Candidates added and sent to the Divisional Officer'),
+    ok(res, await shown(res, await addMembers(req, panelOf(res), params.id, body.ids)), 'Candidates added and sent for officer approval'),
 );
 
 api.post(

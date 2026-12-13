@@ -52,8 +52,7 @@ const ENDPOINTS: Row[] = [
   ['post', '/manage/applicants/approve-selected', 'panel', 'approval.approve'],
   ['post', '/manage/applicants/:id/approve', 'panel', 'approval.approve', { student: 'id' }],
   ['post', '/manage/applicants/:id/documents/:docType/verify', 'panel', 'documents.verify', { student: 'id' }],
-  ['post', '/manage/applicants/:id/return', 'panel', 'approval.return', { student: 'id' }],
-  ['get', '/manage/applicants/:id/returns', 'panel', ['students.view', 'approval.return'], { student: 'id' }],
+  ['get', '/manage/applicants/:id/returns', 'panel', 'students.view', { student: 'id' }],
   ['post', '/manage/applicants/:id/history/clear', 'panel', 'batch_changes.manage', { student: 'id' }],
   ['get', '/manage/applicants/:id/batch-options', 'panel', 'batch_changes.manage', { student: 'id' }],
   ['post', '/manage/applicants/:id/batch', 'panel', 'batch_changes.manage', { student: 'id' }],
@@ -83,10 +82,8 @@ const ENDPOINTS: Row[] = [
   ['put', '/manage/centres/:centreId/settings/welcome', 'panel', 'settings.edit', { centre: 'centreId' }],
   ['get', '/manage/centres/:centreId/settings/help', 'panel', 'settings.view', { centre: 'centreId' }],
   ['put', '/manage/centres/:centreId/settings/help', 'panel', 'settings.edit', { centre: 'centreId' }],
-  ['get', '/manage/centres/:centreId/settings/rejection', 'panel', 'settings.view', { centre: 'centreId' }],
-  ['put', '/manage/centres/:centreId/settings/rejection', 'panel', 'settings.edit', { centre: 'centreId' }],
   /* The officers' approval chain (docs/OFFICER_APPROVALS.md). */
-  ...(['/summary', '/dashboard', '/applications', '/applications/:id', '/applications/:id/documents/:code', '/batches', '/batches/:id', '/districts', '/centres', '/chain', '/head-office'].map(
+  ...(['/summary', '/dashboard', '/applications', '/applications/export.xlsx', '/applications/:id', '/applications/:id/documents/:code', '/batches', '/batches/export.xlsx', '/batches/:id', '/districts', '/centres', '/genders', '/chain', '/head-office'].map(
     (p): Row => ['get', `/manage/officer${p}`, 'panel', ['officer.view', 'officer.division', 'officer.coep', 'officer.head_office']],
   )),
   ...(['/approve', '/batches/:id/approve', '/applications/:id/approve', '/applications/:id/reject'].map(
@@ -221,7 +218,6 @@ describe('who may call the panel', () => {
       `/manage/centres/${centre}/settings/support`,
       `/manage/centres/${centre}/settings/welcome`,
       `/manage/centres/${centre}/settings/help`,
-      `/manage/centres/${centre}/settings/rejection`,
       `/manage/applicants/${student.id}/returns`,
     ])
       expect([path, (await get(path, viewer.token)).status]).toEqual([path, 200]);

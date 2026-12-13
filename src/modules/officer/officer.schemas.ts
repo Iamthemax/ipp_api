@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { blankAsMissing, listQuery } from '../../lib/paging';
 import { content, uuid } from '../../lib/text';
+import { disabilityAnswer } from '../../program/filters';
 import { BATCH_STATUSES, BULK_MAX, OFFICER_DISTRICTS_MAX, PAST_LEVELS, STAGES } from './officer.access';
 
 /* The queries and bodies of the officers' screens, as Sarthi had them (ipp-approvals.validation.ts). */
@@ -23,6 +24,10 @@ export const listApplicationsQuery = listQuery(['stageUpdatedAt', 'name', 'regis
   batchId: id('Batch'),
   districtId: id('District'),
   centreCode,
+  /* A choice of Masters → Dropdown lists → GENDER (GET /manage/officer/genders). */
+  genderId: id('Gender'),
+  /* The form's "Is Candidate Disability Above 40% ?" answer: Yes or No. */
+  disability: optional(disabilityAnswer),
 });
 
 export const listBatchesQuery = listQuery(['receivedAt', 'name'] as const).extend({

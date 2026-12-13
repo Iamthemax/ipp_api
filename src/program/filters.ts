@@ -3,6 +3,7 @@ import { env } from '../config/env';
 import { rows } from '../db/pool';
 import { blankAsMissing, contains } from '../lib/paging';
 import { isDate, uuid } from '../lib/text';
+import { DISABILITY_ABOVE_40, YES_NO } from './constants';
 import { centreSql, type Centres } from './scope';
 
 /*
@@ -14,6 +15,8 @@ import { centreSql, type Centres } from './scope';
 const checkState = z.enum(['VERIFIED', 'NOT_VERIFIED'], { errorMap: () => ({ message: 'Choose Verified or Not verified' }) });
 const day = (message: string) =>
   z.preprocess(blankAsMissing, z.string({ invalid_type_error: message }).trim().refine(isDate, message).optional());
+/* The form's "Is Candidate Disability Above 40% ?" answer (DISABILITY_ABOVE_40): Yes or No. */
+export const disabilityAnswer = z.enum(YES_NO, { errorMap: () => ({ message: 'Choose Yes or No for Disability Above 40%' }) });
 export const studentFilterFields = {
   name: z.preprocess(blankAsMissing, z.string().trim().max(100, 'Name must be at most 100 characters').optional()),
   mobile: z.preprocess(
@@ -27,6 +30,8 @@ export const studentFilterFields = {
   district_id: z.preprocess(blankAsMissing, uuid('District').optional()),
   caste_id: z.preprocess(blankAsMissing, uuid('Category').optional()),
   technology_id: z.preprocess(blankAsMissing, uuid('Technology').optional()),
+  gender_id: z.preprocess(blankAsMissing, uuid('Gender').optional()),
+  disability: z.preprocess(blankAsMissing, disabilityAnswer.optional()),
   centre_id: z.preprocess(blankAsMissing, uuid('Centre').optional()),
   documents: z.preprocess(blankAsMissing, checkState.optional()),
   final: z.preprocess(blankAsMissing, checkState.optional()),
@@ -95,6 +100,11 @@ export function filterSql(q: StudentFilters, params: unknown[]): string {
   /* The form keeps the Technology as the choice's code; the filter gives the choice's id. */
   if (q.technology_id)
     where += ` AND p.data ->> 'technology' = (SELECT o.code FROM program_options o WHERE o.id = ${add(q.technology_id)} AND o.kind = 'TECHNOLOGY')`;
+  /* The form keeps the Gender as the choice's code (Masters → Dropdown lists → GENDER), as it does the Technology. */
+  if (q.gender_id)
+    where += ` AND p.data ->> 'gender' = (SELECT o.code FROM program_options o WHERE o.id = ${add(q.gender_id)} AND o.kind = 'GENDER')`;
+  /* The form keeps "Is Candidate Disability Above 40% ?" as Yes or No; a form without an answer matches neither. */
+  if (q.disability) where += ` AND p.data ->> '${DISABILITY_ABOVE_40}' = ${add(q.disability)}`;
   /* The student's centre: the form's Center Name, or the one the student was given (student_accounts.centre_id). */
   if (q.centre_id) where += ` AND a.centre_id = ${add(q.centre_id)}`;
   if (q.documents) where += ` AND p.documents_verified_at IS ${q.documents === 'VERIFIED' ? 'NOT NULL' : 'NULL'}`;

@@ -1,4 +1,5 @@
 import { Api } from '../../http/api';
+import { MASTERS } from './access';
 import { created, ok } from '../../http/respond';
 import { idParams } from './common.schemas';
 import { by } from './common.service';
@@ -12,7 +13,7 @@ const NOT_FOUND = 'State not found';
 
 statesApi.get(
   '/manage/states',
-  { auth: 'panel', summary: 'Every state, also the inactive ones, A to Z', returns: `${STATE}[]` },
+  { auth: 'panel', can: MASTERS, summary: 'Every state, also the inactive ones, A to Z', returns: `${STATE}[]` },
   async ({ res }) => ok(res, await statesService.list()),
 );
 

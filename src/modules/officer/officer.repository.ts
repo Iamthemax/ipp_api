@@ -1,5 +1,6 @@
 import { pool, type Db } from '../../db/pool';
 import { contains } from '../../lib/paging';
+import { coepApprovedSql } from '../../program/approval';
 import {
   aboveSql,
   BATCHES,
@@ -84,6 +85,7 @@ export interface BatchListRow {
   students: number;
   toDecide: number;
   stages: Record<Stage, number>;
+  coepApproved: number;
 }
 
 const FROM = `
@@ -146,7 +148,12 @@ function viewSql(access: OfficerAccess, view: ApplicationView, p: SqlParams): st
 }
 
 export const officerRepository = {
-  async listApplications(access: OfficerAccess, q: ListApplicationsQuery): Promise<{ items: ApplicationListRow[]; total: number }> {
+  /* One page of the list; or, with `all`, every form of it (none when there are more than `all.max`): the Excel export. */
+  async listApplications(
+    access: OfficerAccess,
+    q: ListApplicationsQuery,
+    all?: { max: number },
+  ): Promise<{ items: ApplicationListRow[]; total: number }> {
     const p = new SqlParams();
     const where = [viewSql(access, q.view, p)];
     if (q.stage) where.push(`a.stage = ${p.add(q.stage)}`);
@@ -156,18 +163,23 @@ export const officerRepository = {
     if (q.batchId) where.push(`a."batchId" = ${p.add(q.batchId)}::uuid`);
     if (q.districtId) where.push(`b."districtId" = ${p.add(q.districtId)}::uuid`);
     if (q.centreCode) where.push(`b."centreCode" = ${p.add(q.centreCode)}`);
+    /* The form keeps the Gender as the choice's code. */
+    if (q.genderId)
+      where.push(`a."gender" = (SELECT o.code FROM program_options o WHERE o.id = ${p.add(q.genderId)}::uuid AND o.kind = 'GENDER')`);
+    /* "Person with Disability": Yes or No, as the form keeps it. */
+    if (q.disability) where.push(`a."disability" = ${p.add(q.disability)}`);
     if (q.search) {
       const term = p.add(contains(q.search));
       where.push(`(a."name" ILIKE ${term} OR a."registrationId" ILIKE ${term} OR a.mobile ILIKE ${term} OR a.email ILIKE ${term})`);
     }
     const condition = `${FROM} WHERE ${where.join(' AND ')}`;
     const [{ total }] = await query<{ total: number }>(`SELECT count(*)::int AS total ${condition}`, [...p.values]);
-    if (!total) return { items: [], total };
+    if (!total || (all && total > all.max)) return { items: [], total };
     const canDecide = canDecideSql(access, p);
     const items = await query<ApplicationListRow>(
       `SELECT ${ROW}, ${canDecide} AS "canDecide" ${condition}
         ORDER BY ${APPLICATION_SORT[q.sortBy]} ${q.sortOrder}, a."registrationId" ${q.sortOrder}, a.id ${q.sortOrder}
-        LIMIT ${p.add(q.limit)} OFFSET ${p.add((q.page - 1) * q.limit)}`,
+        ${all ? '' : `LIMIT ${p.add(q.limit)} OFFSET ${p.add((q.page - 1) * q.limit)}`}`,
       p.values,
     );
     return { items, total };
@@ -217,7 +229,8 @@ export const officerRepository = {
     return { stages, toDecide, sentBack, views };
   },
 
-  async listBatches(access: OfficerAccess, q: ListBatchesQuery): Promise<{ items: BatchListRow[]; total: number }> {
+  /* One page of the list; or, with `all`, every batch of it (none when there are more than `all.max`): the Excel export. */
+  async listBatches(access: OfficerAccess, q: ListBatchesQuery, all?: { max: number }): Promise<{ items: BatchListRow[]; total: number }> {
     const p = new SqlParams();
     const from = batchesSql(access, p);
     const where = ['true'];
@@ -230,11 +243,11 @@ export const officerRepository = {
     }
     const condition = `${from} WHERE ${where.join(' AND ')}`;
     const [{ total }] = await query<{ total: number }>(`SELECT count(*)::int AS total ${condition}`, [...p.values]);
-    if (!total) return { items: [], total };
+    if (!total || (all && total > all.max)) return { items: [], total };
     const items = await query<BatchListRow>(
       `SELECT ${BATCH} ${condition}
         ORDER BY ${BATCH_SORT[q.sortBy]} ${q.sortOrder}, b.id ${q.sortOrder}
-        LIMIT ${p.add(q.limit)} OFFSET ${p.add((q.page - 1) * q.limit)}`,
+        ${all ? '' : `LIMIT ${p.add(q.limit)} OFFSET ${p.add((q.page - 1) * q.limit)}`}`,
       p.values,
     );
     return { items, total };
@@ -292,6 +305,14 @@ export const officerRepository = {
     );
   },
 
+  /* The Gender filter's choices: every one that is not deleted, a switched-off one too (forms may hold it). */
+  genders(): Promise<{ id: string; name: string }[]> {
+    return query(
+      `SELECT id, name_en AS name FROM program_options WHERE kind = 'GENDER' AND deleted_at IS NULL ORDER BY display_order, lower(name_en), id`,
+      [],
+    );
+  },
+
   centres(): Promise<{ code: string; name: string }[]> {
     return query(
       /* Every active centre, with a batch yet or not; a switched-off or deleted one only while it still has a batch. */
@@ -321,7 +342,7 @@ function batchesSql(access: OfficerAccess, p: SqlParams): string {
     JOIN districts d ON d.id = b."districtId"
     JOIN LATERAL (
       SELECT count(*)::int AS students, count(*) FILTER (WHERE ${canDecideSql(access, p)})::int AS "toDecide",
-             jsonb_build_object(${perStage}) AS stages
+             jsonb_build_object(${perStage}) AS stages, count(*) FILTER (WHERE ${coepApprovedSql('a.id')})::int AS "coepApproved"
         FROM ${FORMS} a WHERE a."batchId" = b.id AND ${visibleSql(access, p)}
     ) x ON x.students > 0`;
 }
@@ -329,7 +350,8 @@ function batchesSql(access: OfficerAccess, p: SqlParams): string {
 const BATCH = `
   b.id, b.code, b.name, b.size, d.id AS "districtId", d.name AS "districtName", b."centreCode", b."centreName",
   to_char(b."startDate", 'YYYY-MM-DD') AS "startDate", to_char(b."endDate", 'YYYY-MM-DD') AS "endDate", b."deliveryMode",
-  b."technologyName", b."sentBy", b."receivedAt", b.status, b."startedAt", b."endedAt", x.students, x."toDecide", x.stages`;
+  b."technologyName", b."sentBy", b."receivedAt", b.status, b."startedAt", b."endedAt", x.students, x."toDecide", x.stages,
+  x."coepApproved"`;
 
 export interface DashboardRow {
   pipeline: { received: number; auditorApproved: number; divisionApproved: number; coepApproved: number; finalApproved: number };

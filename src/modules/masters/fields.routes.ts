@@ -1,4 +1,5 @@
 import { Api } from '../../http/api';
+import { MASTERS } from './access';
 import { created, ok } from '../../http/respond';
 import { idParams } from './common.schemas';
 import { by } from './common.service';
@@ -13,13 +14,13 @@ const NOT_FOUND = 'Field not found';
 
 fieldsApi.get(
   '/manage/fields',
-  { auth: 'panel', summary: 'The fields of steps 1 and 2, also the switched-off ones', returns: `${FIELD}[]` },
+  { auth: 'panel', can: MASTERS, summary: 'The fields of steps 1 and 2, also the switched-off ones', returns: `${FIELD}[]` },
   async ({ res }) => ok(res, await fieldsService.list()),
 );
 
 fieldsApi.get(
   '/manage/fields/deleted',
-  { auth: 'panel', summary: 'The deleted fields, to bring back', returns: `${FIELD}[]` },
+  { auth: 'panel', can: MASTERS, summary: 'The deleted fields, to bring back', returns: `${FIELD}[]` },
   async ({ res }) => ok(res, await fieldsService.deleted()),
 );
 

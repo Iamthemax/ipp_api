@@ -139,9 +139,9 @@ export const folderOf = (p: Application | null, form: Form, account: Pick<Accoun
 /* ---------------------------------------------------------------------------------------------------------- corrections */
 
 /*
- * With an officer: sent in a batch to the Divisional Officer, COEP, Head Office (or the Super Admin's final step), not yet
- * finally approved. A rejection by the Divisional Officer brings it back to the Auditor (no stage); one by COEP or Head Office
- * only to the officer before, so it stays with the officers.
+ * With an officer: sent in a batch to the Divisional Officer, COEP or Head Office (or still at the old Super Admin stage
+ * ADMIN), not yet finally approved. A rejection by the first level that is on brings it back to the Auditor (no stage); one
+ * by a later level only to the level before that is on, so it stays with the officers.
  */
 export const withOfficers = (p: Application | null) =>
   !!p?.approval_stage && p.approval_stage !== 'BATCH' && p.approval_stage !== 'APPROVED';

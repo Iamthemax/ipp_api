@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { one, pool } from '../../src/db/pool';
+import { DISABILITY_ABOVE_40 } from '../../src/program/constants';
 import { loadProgram } from '../../src/program/masters';
 import { closeDatabase, resetDatabase } from '../helpers/db';
 import {
@@ -111,7 +112,13 @@ describe('counts, filters and the list', () => {
     await pool.query(`UPDATE program_options SET is_active = false WHERE kind = 'CASTE' AND code = 'SAR03'`);
     await pool.query(`UPDATE districts SET is_active = false WHERE code = 'AKO'`);
     const data = (await get('/manage/filters', viewer.token)).body.data;
-    expect(Object.keys(data).sort()).toEqual(['categories', 'centres', 'districts', 'follow_ups', 'stages', 'technologies']);
+    expect(Object.keys(data).sort()).toEqual(['categories', 'centres', 'districts', 'follow_ups', 'genders', 'stages', 'technologies']);
+    /* The genders of Masters → Dropdown lists → GENDER. */
+    expect(data.genders).toEqual([
+      { id: await optionId('GENDER', 'Male'), name: 'Male' },
+      { id: await optionId('GENDER', 'Female'), name: 'Female' },
+      { id: await optionId('GENDER', 'Transgender'), name: 'Transgender' },
+    ]);
     /* The follow-up statuses of Masters → Dropdown lists → Follow-up status, in order. */
     expect(data.follow_ups).toEqual([
       { code: 'PENDING', label: 'Pending follow-up' },
@@ -145,12 +152,11 @@ describe('counts, filters and the list', () => {
       { code: 'MAIN_DONE', label: 'Step 2 filled' },
       { code: 'AUDITOR', label: 'Submitted: with the Auditor' },
       { code: 'RETURNED', label: 'Sent back to the Auditor' },
-      { code: 'WITH_CANDIDATE', label: 'Sent back to the candidate' },
       { code: 'BATCH', label: 'Approved: waiting for a batch' },
       { code: 'DIVISION', label: 'With Divisional Officer' },
       { code: 'COEP', label: 'With COEP' },
       { code: 'HEAD_OFFICE', label: 'With Head Office' },
-      { code: 'ADMIN', label: 'With Super Admin (final approval)' },
+      /* No "With Super Admin (final approval)": that stage is no longer reached. */
       { code: 'APPROVED', label: 'Final approved' },
     ]);
   });
@@ -432,6 +438,60 @@ describe('counts, filters and the list', () => {
     expect(await ids(T, '?search=kavya%20jad')).toEqual([submitted.student.id]);
     expect(await ids(T, '?name=kavya%20jad')).toEqual([submitted.student.id]);
     expect((await list(T, '?search=kavya')).body.data[0].name).toBe('Kavya Suresh Jadhav');
+  });
+
+  it('filters by the Gender chosen in the form (kept there as the choice\'s code)', async () => {
+    const T = viewer.token;
+    const male = await optionId('GENDER', 'Male');
+    await pool.query(`UPDATE applications SET data = jsonb_set(data, '{gender}', '"Male"') WHERE account_id = $1`, [submitted.student.id]);
+    try {
+      expect(await ids(T, `?gender_id=${male}`)).toEqual([submitted.student.id]);
+      const female = await ids(T, `?gender_id=${await optionId('GENDER', 'Female')}`);
+      expect(female.length).toBeGreaterThan(0);
+      expect(female).not.toContain(submitted.student.id);
+      /* An account without a form has no gender. */
+      expect(female).not.toContain(pending.id);
+      expect(await ids(T, `?gender_id=${await optionId('GENDER', 'Transgender')}`)).toEqual([]);
+      expect(await ids(T, `?gender_id=${male}&district_id=${await districtId('PUN')}`)).toEqual([submitted.student.id]);
+    } finally {
+      await pool.query(`UPDATE applications SET data = jsonb_set(data, '{gender}', '"Female"') WHERE account_id = $1`, [submitted.student.id]);
+    }
+    const bad = await list(T, '?gender_id=x');
+    expect(bad.status).toBe(422);
+    expect(fieldsOf(bad)).toEqual(['query.gender_id']);
+  });
+
+  it('filters by the form\'s "Is Candidate Disability Above 40% ?" answer (Yes or No); a form without it matches neither', async () => {
+    const T = viewer.token;
+    const answer = (id: string, key: string, v: string) =>
+      pool.query(`UPDATE applications SET data = jsonb_set(data, ARRAY[$2], to_jsonb($3::text)) WHERE account_id = $1`, [id, key, v]);
+    /* The test forms have no answer to it (tests/helpers/factory.ts): one says Yes, one No. */
+    await answer(submitted.student.id, DISABILITY_ABOVE_40, 'Yes');
+    await answer(ready.student.id, DISABILITY_ABOVE_40, 'No');
+    /* "Person with Disability" (disability_status) is another question: its Yes is not this one's. */
+    await answer(ready.student.id, 'disability_status', 'Yes');
+    try {
+      expect(await ids(T, '?disability=Yes')).toEqual([submitted.student.id]);
+      /* An account without a form, and a form without the answer, match neither. */
+      expect(await ids(T, '?disability=No')).toEqual([ready.student.id]);
+      /* All: every account, those whose form never asked it too. */
+      expect((await ids(T, '?disability=')).length).toBe((await ids(T, '')).length);
+      expect(await ids(T, `?disability=Yes&district_id=${await districtId('PUN')}`)).toEqual([submitted.student.id]);
+      /* The export follows the same filter. */
+      const xlsx = await get(`/manage/applicants/export.xlsx?disability=No`, admin.token);
+      expect(xlsx.status).toBe(200);
+    } finally {
+      await pool.query(`UPDATE applications SET data = data - $2::text WHERE account_id = ANY($1)`, [
+        [submitted.student.id, ready.student.id],
+        DISABILITY_ABOVE_40,
+      ]);
+      await answer(ready.student.id, 'disability_status', 'No');
+    }
+    for (const wrong of ['yes', 'Maybe']) {
+      const bad = await list(T, `?disability=${wrong}`);
+      expect(bad.status).toBe(422);
+      expect(fieldsOf(bad)).toEqual(['query.disability']);
+    }
   });
 
   it('refuses wrong filters with the field that is wrong', async () => {

@@ -29,7 +29,8 @@ import { confirmIdentity } from './users.service';
  * Batches: a named group of at most as many students as the batch size of their district is set to (Settings: the default, or
  * the district's own), all of one district, at a center of the Center Master; one made with fewer has free places. While the form does not require a district, students without one go with any; a batch of only such
  * students is of its center's district. The Auditor makes one of approved forms that wait for a batch, which sends them to
- * the Divisional Officer at once. Its name, center, dates, delivery mode and technology can be changed at any time.
+ * the first officer level that is on at once. Its name, center, dates, delivery mode and technology can be changed until an
+ * officer approves one of its students (DETAILS_LOCKED).
  *
  * Capacity: the size is taken from Settings when the batch is made and saved with it (batches.size); a later change of the
  * setting, up or down, is for new batches only. A batch may be made with fewer students than its size. A student sent back to
@@ -210,7 +211,7 @@ function districtOf(candidates: CandidateRow[], required: boolean): string | nul
 
 /* --------------------------------------------------------------------------------------------------------------- changes */
 
-/* A new batch; it is sent to the Divisional Officer at once. */
+/* A new batch; it is sent to the first officer level that is on (the Divisional Officer unless that level is off) at once. */
 export async function createBatch(req: Request, user: PanelUser, body: CreateBatchBody) {
   checkDates(body.start_date, body.end_date);
   const made = await orNameTaken(() =>
@@ -270,7 +271,8 @@ export async function createBatch(req: Request, user: PanelUser, body: CreateBat
         resource: 'batch',
         resourceId: made.id,
         actor: actor(user),
-        details: { students: size, centreId: body.centre_id, districtId: district },
+        /* students: how many were put in it; size: how many it can hold (Settings → Batch size, kept with the batch). */
+        details: { students: waiting.length, size, centreId: body.centre_id, districtId: district },
       });
       return batch(made.id, db);
     }),
@@ -369,7 +371,7 @@ export const studentsIn = async (db: Db, batchId: string): Promise<number> =>
 /*
  * Add Candidates: fills the free places of a batch that has not started (a student was moved out of it) with approved
  * students waiting for a batch, of its district, every document verified; never beyond its saved size. They go to the
- * Divisional Officer at once, as the students of a new batch do.
+ * first officer level that is on at once, as the students of a new batch do.
  */
 export async function addMembers(req: Request, user: PanelUser, id: string, ids: string[]) {
   const saved = await transaction(async (db) => {

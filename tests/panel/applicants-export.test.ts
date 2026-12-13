@@ -210,6 +210,7 @@ describe('Export to Excel of the student list (GET /manage/applicants/export.xls
     const nashik = (await one<{ id: string }>(`SELECT id FROM districts WHERE code = 'NAS'`))!.id;
     const technology = await optionId('TECHNOLOGY', 'T01');
     const caste = await optionId('CASTE', 'SAR01');
+    await pool.query(`UPDATE applications SET data = jsonb_set(data, '{gender}', '"Male"') WHERE account_id = $1`, [w.waiting.student.id]);
     for (const query of [
       '',
       `search=${encodeURIComponent('Division')}`,
@@ -219,6 +220,8 @@ describe('Export to Excel of the student list (GET /manage/applicants/export.xls
       `district_id=${nashik}`,
       `caste_id=${caste}`,
       `technology_id=${technology}`,
+      `gender_id=${await optionId('GENDER', 'Male')}`,
+      `gender_id=${await optionId('GENDER', 'Female')}`,
       `centre_id=${centre}`,
       'application_stage=VERIFIED',
       'application_stage=BASIC_DONE',

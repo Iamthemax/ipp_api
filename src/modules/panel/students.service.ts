@@ -87,6 +87,8 @@ export async function filters(centres: Centres, as: FinalShownAs = 'APPROVED') {
   return {
     ...choices,
     categories: program.allOf('CASTE').map((o) => ({ id: o.id, name: shownName(o) })),
+    /* Also a switched-off one, as for categories. */
+    genders: program.allOf('GENDER').map((o) => ({ id: o.id, name: shownName(o) })),
     /* Also a switched-off one: forms that chose it can still be found. */
     technologies: techs.map((o) => ({ id: o.id, name: repeated(o) ? `${shownName(o)} (${o.code})` : shownName(o) })),
     stages: keysOf(APPLICATION_STAGES)

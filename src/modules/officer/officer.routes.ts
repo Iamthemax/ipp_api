@@ -1,8 +1,11 @@
+import { Readable } from 'node:stream';
 import { Api } from '../../http/api';
 import { panelOf } from '../../http/auth';
 import { AppError } from '../../http/errors';
 import { ok } from '../../http/respond';
+import { XLSX_MIME } from '../../lib/xlsx';
 import type { Permission } from '../../program/permissions';
+import { disposition, send } from '../panel/files.service';
 import { isOfficer } from './officer.access';
 import {
   approveBody,
@@ -18,6 +21,7 @@ import {
   rejectBody,
   userParams,
 } from './officer.schemas';
+import { applicationsExport, batchesExport } from './officer.export';
 import * as officer from './officer.service';
 import { markRead, notifications, notificationsQuery, readBody } from './notifications.service';
 
@@ -57,6 +61,22 @@ api.get(
   async ({ res, query }) => {
     const { items, meta } = await officer.listApplications(officerOnly(res), query);
     ok(res, items, undefined, meta);
+  },
+);
+
+api.get(
+  `${BASE}/applications/export.xlsx`,
+  {
+    auth: 'panel',
+    can: VIEW,
+    summary:
+      'The Applications list as an Excel workbook (IPP_Officer_Applications_YYYY-MM-DD.xlsx): every form the list shows over all its pages, with the same view, filters, search and order (page and limit are not used); only the columns the list shows (no mobile number or e-mail), who decided by role alone for an officer. 409 EXPORT_TOO_LARGE when the rows would pass what Excel holds',
+    file: XLSX_MIME,
+    query: listApplicationsQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await applicationsExport(officerOnly(res), query);
+    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
   },
 );
 
@@ -112,6 +132,22 @@ api.get(
 );
 
 api.get(
+  `${BASE}/batches/export.xlsx`,
+  {
+    auth: 'panel',
+    can: VIEW,
+    summary:
+      'The Batches list as an Excel workbook (IPP_Officer_Batches_YYYY-MM-DD.xlsx): every batch the list shows over all its pages, with the same filters, search and order (page and limit are not used); the Auditor who sent it by name only for a user who sees names. 409 EXPORT_TOO_LARGE when the rows would pass what Excel holds',
+    file: XLSX_MIME,
+    query: listBatchesQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await batchesExport(officerOnly(res), query);
+    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
   `${BASE}/batches/:id`,
   { auth: 'panel', can: VIEW, summary: 'One batch', returns: 'BatchRow', params: idParams },
   async ({ res, params }) => ok(res, await officer.batch(officerOnly(res), params.id)),
@@ -125,6 +161,11 @@ api.get(`${BASE}/districts`, { auth: 'panel', can: VIEW, summary: 'Active distri
 api.get(`${BASE}/centres`, { auth: 'panel', can: VIEW, summary: 'Centres for the filter: every active centre, and any centre that has a batch', returns: 'Centre[]' }, async ({ res }) => {
   officerOnly(res);
   ok(res, await officer.centres());
+});
+
+api.get(`${BASE}/genders`, { auth: 'panel', can: VIEW, summary: 'The choices of the Gender filter (Masters → Dropdown lists → GENDER)', returns: 'Choice[]' }, async ({ res }) => {
+  officerOnly(res);
+  ok(res, await officer.genders());
 });
 
 api.get(`${BASE}/chain`, { auth: 'panel', can: VIEW, summary: 'The officers’ levels that are on', returns: 'Chain' }, async ({ res }) => {

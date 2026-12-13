@@ -1,4 +1,5 @@
 import { Api } from '../../http/api';
+import { CENTRE_MASTER, MASTERS } from './access';
 import { created, ok } from '../../http/respond';
 import { idParams } from './common.schemas';
 import { by } from './common.service';
@@ -14,6 +15,8 @@ districtsApi.get(
   '/manage/districts',
   {
     auth: 'panel',
+    /* Also the Center Master's filter by district. */
+    can: [...MASTERS, ...CENTRE_MASTER],
     summary: 'The districts A to Z, also the inactive ones (optional filters: status, state_id)',
     returns: `${DISTRICT}[]`,
     query: districtListQuery,

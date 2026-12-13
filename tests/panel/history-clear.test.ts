@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { one, pool, rows } from '../../src/db/pool';
-import { mailer } from '../../src/services/mailer';
 import { closeDatabase, resetDatabase } from '../helpers/db';
 import { makeApplication, makeBatch, makeCentre, makePanelUser, request, type TestPanelUser } from '../helpers/factory';
-import { audits, get, post, put, setStage, UNKNOWN_ID } from './helpers';
+import { audits, get, post, sentBackBefore, setStage, UNKNOWN_ID } from './helpers';
 
 /*
  * Clear History (POST /manage/applicants/:id/history/clear): an ADMIN soft-clears the approval and rejection history of a form
@@ -34,12 +33,8 @@ const outbox = () =>
   rows<{ kind: string; batch_id: string; application_id: string | null }>(
     `SELECT kind, batch_id, application_id FROM link_outbox ORDER BY seq`,
   );
-const sendBackToCandidate = async (id: string) => {
-  await put(`/manage/centres/${centre}/settings/rejection`, admin.token, { enabled: true });
-  vi.spyOn(mailer, 'sendFormReturned').mockResolvedValue('SENT');
-  const res = await post(`/manage/applicants/${id}/return`, admin.token, { reason: 'The Aadhaar card photo is not readable' });
-  expect(res.status).toBe(200);
-};
+/* A return to the candidate made before sending back was taken out. */
+const sendBackToCandidate = (id: string) => sentBackBefore(id, admin);
 const resubmit = (token: string) => request('post', '/application/resubmit', token);
 
 describe('clearing the history of a student sent back by the Divisional Officer', () => {

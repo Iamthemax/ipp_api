@@ -445,6 +445,34 @@ describe('DELETE /manage/centres/:id', () => {
     expect((await del(admin, `/centres/${id}`)).status).toBe(200);
   });
 
+  it('keeps a center given to users, inactive ones too; and one whose student is in Trash (the form stays)', async () => {
+    const { id } = await add({ code: 'USED' });
+    const users = 'This center cannot be deleted while 1 user references it. Set it to Inactive instead, or give those users other centers first (Users).';
+    const auditor = await makePanelUser({ permissions: ['students.view'] }, { centres: [id] });
+    refused(await del(admin, `/centres/${id}`), 409, users);
+    await pool.query('UPDATE panel_users SET is_active = false WHERE id = $1', [auditor.id]);
+    refused(await del(admin, `/centres/${id}`), 409, users);
+    /* With a student too: the form says it all (deactivate). */
+    const s = await makeApplication('SUBMITTED', { centre: id });
+    refused(await del(admin, `/centres/${id}`), 409, "This center cannot be deleted while 1 student's form and 1 user reference it. Set it to Inactive instead.");
+    /* A deleted user no longer holds it; a student in Trash still does. */
+    await pool.query('UPDATE panel_users SET deleted_at = now() WHERE id = $1', [auditor.id]);
+    await pool.query('UPDATE student_accounts SET manage_deleted_at = now() WHERE id = $1', [s.student.id]);
+    refused(await del(admin, `/centres/${id}`), 409, "This center cannot be deleted while 1 student's form references it. Set it to Inactive instead.");
+    expect(await stored('centres', id)).toEqual({ is_active: true, deleted: false });
+    await pool.query('UPDATE applications SET deleted_at = now() WHERE id = $1', [s.applicationId]);
+    expect((await del(admin, `/centres/${id}`)).status).toBe(200);
+  });
+
+  it('a user of every centre does not hold one; a user given other centres no longer holds it', async () => {
+    const { id } = await add({ code: 'MOVED' });
+    const other = await add({ code: 'OTHER', name: 'Other Centre' });
+    const auditor = await makePanelUser({ permissions: ['students.view'] }, { centres: [id] });
+    await makePanelUser({ permissions: ['students.view'] });
+    await pool.query('UPDATE panel_user_centres SET centre_id = $2 WHERE user_id = $1', [auditor.id, other.id]);
+    expect((await del(admin, `/centres/${id}`)).status).toBe(200);
+  });
+
   it('a taluka is not deleted under a center that is being added', async () => {
     for (let i = 0; i < 5; i++) {
       const taluka = (await post(admin, '/talukas', { district_id: pune, name: `T ${'ABCDE'[i]}` })).body.data.id as string;

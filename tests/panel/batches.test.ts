@@ -60,6 +60,8 @@ const BATCH_KEYS = [
   'size',
   'stages',
   'rejected',
+  /* "Approved by COEP": how many of its students COEP has approved. */
+  'coep_approved',
   'other_centre',
   'start_date',
   'end_date',
@@ -87,7 +89,7 @@ describe('POST /manage/batches', () => {
       technology: await optionId('TECHNOLOGY', 'T01'),
     });
     expect(res.status).toBe(201);
-    expect(res.body.message).toBe('Batch created and sent to the Divisional Officer');
+    expect(res.body.message).toBe('Batch created and sent for officer approval');
     const d = res.body.data;
     expect(Object.keys(d).sort()).toEqual([...BATCH_KEYS, 'members', 'runs', 'details_locked'].sort());
     expect(d).toMatchObject({
@@ -165,7 +167,7 @@ describe('POST /manage/batches', () => {
       resource: 'batch',
       resource_id: d.id,
       actor_id: admin.id,
-      details: { students: 2, centreId: centre },
+      details: { students: 2, size: 2, centreId: centre },
     });
     expect(JSON.stringify(event)).not.toMatch(/Anita|Zoya/);
   });
@@ -201,6 +203,10 @@ describe('POST /manage/batches', () => {
     const short = await create(idsOf([s[0]!]));
     expect(short.status).toBe(201);
     expect(short.body.data).toMatchObject({ size: 30, students: 1, capacity: { size: 30, students: 1, remaining: 29, complete: false } });
+    /* The audit row tells how many students were put in, apart from how many it can hold. */
+    expect((await audits('edp.batch.create')).find((e) => e.resource_id === short.body.data.id)).toMatchObject({
+      details: { students: 1, size: 30 },
+    });
     expect(short.body.data.run).toMatchObject({
       ready: false,
       ready_reason: 'This batch contains 1 out of 30 candidates. Please add 29 more candidates to complete this batch.',
