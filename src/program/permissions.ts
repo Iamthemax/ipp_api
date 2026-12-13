@@ -41,7 +41,10 @@ export const PERMISSION_MODULES = [
     centreWise: true,
     actions: [
       { key: 'approve', label: 'Approve' },
-      { key: 'return', label: 'Reject (send back to the candidate)' },
+      /*
+       * "return" (send back to the candidate) was taken out: the centre fills in the forms and the students do not sign in.
+       * A role that still has it in role_permissions keeps the row, which is ignored (isPermission).
+       */
     ],
   },
   /*
@@ -131,8 +134,8 @@ export const PERMISSION_MODULES = [
   { key: 'activity', label: 'Activity log', centreWise: false, actions: [{ key: 'view', label: 'View' }] },
   /*
    * The officers' approval chain (docs/OFFICER_APPROVALS.md), as it was in Sarthi: see the officers' screens, and decide at a
-   * level. By district (a Divisional Officer's districts), not by centre. The Super Admin decides only the final approval while
-   * Head Office approval is off, whatever their permissions.
+   * level. By district (a Divisional Officer's districts), not by centre. The last level that is on gives the final approval;
+   * the Super Admin decides only forms still at the old stage ADMIN, whatever their permissions.
    */
   {
     key: 'officer',
@@ -155,6 +158,8 @@ export const PERMISSIONS: readonly Permission[] = PERMISSION_MODULES.flatMap((m)
 );
 const KNOWN = new Set<string>(PERMISSIONS);
 export const isPermission = (key: string): key is Permission => KNOWN.has(key);
+/* Permissions taken out of the panel: rows of them may still be stored (live roles, fresh-data.json), and are ignored. */
+export const RETIRED_PERMISSIONS: readonly string[] = ['approval.return'];
 
 /*
  * A user's permissions: the role's, with the user's own grants added and denials taken away (a denial wins). Keys no longer

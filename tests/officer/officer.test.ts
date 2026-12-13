@@ -4,6 +4,7 @@ import { closeDatabase, resetDatabase } from '../helpers/db';
 import { districtId, makeApplication, makeBatch, makeCentre, makePanelUser, type TestPanelUser } from '../helpers/factory';
 import { get, post, put } from '../panel/helpers';
 import { CHAIN_EMPTY } from '../../src/modules/officer/officer.service';
+import { DISABILITY_ABOVE_40 } from '../../src/program/constants';
 
 /* The officers' approval chain in IPP (docs/OFFICER_APPROVALS.md), with Sarthi's rules. */
 let admin: TestPanelUser;
@@ -65,6 +66,90 @@ describe('who sees what', () => {
 
   it('a user without an officer permission is refused', async () => {
     expect((await get(`${BASE}/summary`, auditor.token)).status).toBe(403);
+    expect((await get(`${BASE}/genders`, auditor.token)).status).toBe(403);
+  });
+
+  it('the Gender filter: its choices (a switched-off one too), and the applications of that gender in the form', async () => {
+    const optionId = async (code: string) =>
+      (await one<{ id: string }>(`SELECT id FROM program_options WHERE kind = 'GENDER' AND code = $1`, [code]))!.id;
+    await pool.query(`UPDATE program_options SET is_active = false WHERE kind = 'GENDER' AND code = 'Transgender'`);
+    const choices = await get(`${BASE}/genders`, coep.token);
+    expect(choices.status).toBe(200);
+    expect(choices.body.data).toEqual([
+      { id: await optionId('Male'), name: 'Male' },
+      { id: await optionId('Female'), name: 'Female' },
+      { id: await optionId('Transgender'), name: 'Transgender' },
+    ]);
+    const female = await inBatch();
+    const male = await inBatch();
+    await pool.query(`UPDATE applications SET data = jsonb_set(data, '{gender}', '"Male"') WHERE id = $1`, [male]);
+    const idsOf = async (query: string) =>
+      ((await get(`${BASE}/applications?view=ALL&${query}`, divisionOfficer.token)).body.data as { id: string }[]).map((a) => a.id).sort();
+    expect(await idsOf(`genderId=${await optionId('Male')}`)).toEqual([male]);
+    expect(await idsOf(`genderId=${await optionId('Female')}`)).toEqual([female]);
+    expect(await idsOf(`genderId=${await optionId('Transgender')}`)).toEqual([]);
+    expect(await idsOf('genderId=')).toEqual([female, male].sort());
+    const bad = await get(`${BASE}/applications?view=ALL&genderId=x`, divisionOfficer.token);
+    expect(bad.status).toBe(422);
+  });
+
+  it('the "Disability Above 40%" filter: Yes or No as the form keeps it; a form without the answer matches neither', async () => {
+    const yes = await inBatch();
+    const no = await inBatch();
+    const unasked = await inBatch();
+    const answer = (id: string, key: string, v: string) =>
+      pool.query(`UPDATE applications SET data = jsonb_set(data, ARRAY[$2], to_jsonb($3::text)) WHERE id = $1`, [id, key, v]);
+    /* The test forms have no answer to it (tests/helpers/factory.ts). */
+    await answer(yes, DISABILITY_ABOVE_40, 'Yes');
+    await answer(no, DISABILITY_ABOVE_40, 'No');
+    /* "Person with Disability" (disability_status) is another question: its Yes is not this one's. */
+    await answer(unasked, 'disability_status', 'Yes');
+    const idsOf = async (query: string) =>
+      ((await get(`${BASE}/applications?view=ALL&${query}`, divisionOfficer.token)).body.data as { id: string }[]).map((a) => a.id).sort();
+    expect(await idsOf('disability=Yes')).toEqual([yes]);
+    expect(await idsOf('disability=No')).toEqual([no]);
+    expect(await idsOf('disability=')).toEqual([yes, no, unasked].sort());
+    /* The Excel export follows it: the one row of the Yes answer. */
+    const xlsx = await get(`${BASE}/applications/export.xlsx?view=ALL&disability=Yes`, divisionOfficer.token);
+    expect(xlsx.status).toBe(200);
+    for (const wrong of ['yes', 'Maybe']) expect((await get(`${BASE}/applications?view=ALL&disability=${wrong}`, divisionOfficer.token)).status).toBe(422);
+  });
+});
+
+describe('"Approved by COEP" on a batch', () => {
+  it('counts the students whose COEP approval stands, on the officers\' and on the centre\'s batch', async () => {
+    const one1 = await inBatch();
+    const two = await inBatch();
+    const counts = async () => ({
+      officer: (await get(`${BASE}/batches/${batch}`, divisionOfficer.token)).body.data.coepApproved,
+      centre: (await get(`/manage/batches/${batch}`, admin.token)).body.data.coep_approved,
+    });
+    expect(await counts()).toEqual({ officer: 0, centre: 0 });
+    for (const id of [one1, two]) await post(`${BASE}/applications/${id}/approve`, divisionOfficer.token, {});
+    /* With COEP now: not approved by it yet. */
+    expect(await counts()).toEqual({ officer: 0, centre: 0 });
+    await post(`${BASE}/applications/${one1}/approve`, coep.token, {});
+    expect(await counts()).toEqual({ officer: 1, centre: 1 });
+    await post(`${BASE}/applications/${two}/approve`, coep.token, {});
+    expect(await counts()).toEqual({ officer: 2, centre: 2 });
+    /* The Head Office rejects one back: COEP's approval of it no longer stands, until COEP approves it again. */
+    expect((await post(`${BASE}/applications/${two}/reject`, headOfficer.token, { reason: 'Photo is not clear' })).status).toBe(200);
+    expect(await counts()).toEqual({ officer: 1, centre: 1 });
+    await post(`${BASE}/applications/${two}/approve`, coep.token, { reason: 'Photo checked again' });
+    expect(await counts()).toEqual({ officer: 2, centre: 2 });
+    /* Final approved by the Head Office: still approved by COEP. */
+    await post(`${BASE}/applications/${one1}/approve`, headOfficer.token, {});
+    expect(await stageOf(one1)).toBe('APPROVED');
+    expect(await counts()).toEqual({ officer: 2, centre: 2 });
+  });
+
+  it('a form moved past COEP because COEP was switched off is not approved by COEP', async () => {
+    const id = await inBatch();
+    await post(`${BASE}/applications/${id}/approve`, divisionOfficer.token, {});
+    expect((await put(`${BASE}/chain`, admin.token, { coep: false })).status).toBe(200);
+    expect(await stageOf(id)).toBe('HEAD_OFFICE');
+    expect((await get(`/manage/batches/${batch}`, admin.token)).body.data.coep_approved).toBe(0);
+    expect((await get(`${BASE}/batches/${batch}`, headOfficer.token)).body.data.coepApproved).toBe(0);
   });
 });
 

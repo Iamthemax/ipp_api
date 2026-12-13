@@ -1,4 +1,5 @@
 import { Api } from '../../http/api';
+import { MASTERS } from './access';
 import { created, ok } from '../../http/respond';
 import { idParams } from './common.schemas';
 import { by } from './common.service';
@@ -12,7 +13,7 @@ const NOT_FOUND = 'Document not found';
 
 documentsApi.get(
   '/manage/documents',
-  { auth: 'panel', summary: 'The documents of step 3, also the switched-off ones', returns: `${DOCUMENT}[]` },
+  { auth: 'panel', can: MASTERS, summary: 'The documents of step 3, also the switched-off ones', returns: `${DOCUMENT}[]` },
   async ({ res }) => ok(res, await documentsService.list()),
 );
 

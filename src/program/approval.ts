@@ -233,18 +233,31 @@ export interface BatchProgress {
   students: number;
   stages: Record<BatchPlace, number>;
   rejected: number;
+  /* Of its students, those COEP has approved (coepApprovedSql): "Approved by COEP" on the batch pages. */
+  coep_approved: number;
 }
+
+/*
+ * COEP's approval of a form stands: its latest COEP approval came after its latest rejection (a cleared history aside).
+ * A form moved on past COEP because the level was switched off (MOVE) is not one.
+ */
+export const coepApprovedSql = (applicationId: string) => `EXISTS (
+  SELECT 1 FROM approval_events ce
+   WHERE ce.application_id = ${applicationId} AND ce.cleared_at IS NULL AND ce.action = 'APPROVE' AND ce.from_stage = 'COEP'
+     AND ce.seq > coalesce((SELECT max(cr.seq) FROM approval_events cr
+                             WHERE cr.application_id = ${applicationId} AND cr.cleared_at IS NULL AND cr.action = 'REJECT'), 0))`;
 export async function batchProgress(ids: string[], db: Db = pool): Promise<Map<string, BatchProgress>> {
   const out = new Map<string, BatchProgress>(
     ids.map((id) => [
       id,
-      { students: 0, stages: { AUDITOR: 0, DIVISION: 0, COEP: 0, HEAD_OFFICE: 0, ADMIN: 0, APPROVED: 0 }, rejected: 0 },
+      { students: 0, stages: { AUDITOR: 0, DIVISION: 0, COEP: 0, HEAD_OFFICE: 0, ADMIN: 0, APPROVED: 0 }, rejected: 0, coep_approved: 0 },
     ]),
   );
   if (!ids.length) return out;
-  const counts = await rows<{ batch_id: string; stage: BatchPlace; n: number; rejected: number }>(
+  const counts = await rows<{ batch_id: string; stage: BatchPlace; n: number; rejected: number; coep_approved: number }>(
     `SELECT p.batch_id, coalesce(p.approval_stage, 'AUDITOR') AS stage, count(*)::int AS n,
-            (count(*) FILTER (WHERE ev.action = 'REJECT'))::int AS rejected
+            (count(*) FILTER (WHERE ev.action = 'REJECT'))::int AS rejected,
+            (count(*) FILTER (WHERE ${coepApprovedSql('p.id')}))::int AS coep_approved
      FROM applications p
      LEFT JOIN LATERAL (SELECT e.action FROM approval_events e WHERE e.application_id = p.id AND e.cleared_at IS NULL
                         ORDER BY e.seq DESC LIMIT 1) ev ON true
@@ -257,6 +270,7 @@ export async function batchProgress(ids: string[], db: Db = pool): Promise<Map<s
     b.stages[r.stage] = r.n;
     b.students += r.n;
     b.rejected += r.rejected;
+    b.coep_approved += r.coep_approved;
   }
   return out;
 }

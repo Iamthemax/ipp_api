@@ -116,13 +116,15 @@ const batchDto = (b: BatchListRow) => ({
   students: b.students,
   stages: b.stages,
   toDecide: b.toDecide,
+  /* Of the students, approved by COEP: "Approved by COEP" on the batch page. */
+  coepApproved: b.coepApproved,
 });
 
 const chainDto = (c: Chain) => ({ division: c.division, coep: c.coep, headOffice: c.headOffice });
 
 /* ------------------------------------------------------------------------------------------------------------ reading */
 
-async function accessNow(user: PanelUser): Promise<{ access: OfficerAccess; chain: Chain }> {
+export async function accessNow(user: PanelUser): Promise<{ access: OfficerAccess; chain: Chain }> {
   const chain = await readChain();
   return { access: accessOf(user, chain), chain };
 }
@@ -213,6 +215,7 @@ export async function batch(user: PanelUser, id: string) {
 
 export const districts = () => repository.activeDistricts();
 export const centres = () => repository.centres();
+export const genders = () => repository.genders();
 
 /* ----------------------------------------------------------------------------------------------------------- deciding */
 

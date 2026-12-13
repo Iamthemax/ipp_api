@@ -1,5 +1,7 @@
 import { Api } from '../../http/api';
+import { can, panelOf } from '../../http/auth';
 import { created, ok } from '../../http/respond';
+import { BATCH_PICKERS, CENTRE_MASTER } from './access';
 import { centreListQuery, centreStatusBody, newCentreBody, updateCentreBody } from './centres.schemas';
 import { centresService } from './centres.service';
 import { idParams } from './common.schemas';
@@ -17,12 +19,17 @@ centresApi.get(
   '/manage/centres',
   {
     auth: 'panel',
-    summary: 'The centers (search in name, code and district; filters: isActive, stateId, districtId)',
+    can: [...CENTRE_MASTER, ...BATCH_PICKERS],
+    summary:
+      'The centers (search in name, code and district; filters: isActive, stateId, districtId). Without centres.view or ' +
+      "centres.edit (a batch's centre): only the user's own centres",
     returns: `${CENTRE}[], with paging`,
     query: centreListQuery,
   },
   async ({ res, query }) => {
-    const { items, meta } = await centresService.list(query);
+    const user = panelOf(res);
+    const own = CENTRE_MASTER.some((p) => can(user, p)) ? null : user.centres;
+    const { items, meta } = await centresService.list(query, own);
     ok(res, items, 'Centers retrieved successfully', meta);
   },
 );
@@ -35,7 +42,7 @@ centresApi.post(
 
 centresApi.get(
   '/manage/centres/:id',
-  { auth: 'panel', summary: 'One center', returns: CENTRE, params: idParams, notFound: NOT_FOUND },
+  { auth: 'panel', can: CENTRE_MASTER, summary: 'One center', returns: CENTRE, params: idParams, notFound: NOT_FOUND },
   async ({ res, params }) => ok(res, await centresService.get(params.id)),
 );
 

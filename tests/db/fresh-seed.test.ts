@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import data from '../../src/db/seeds/fresh-data.json';
 import { FRESH_USERS } from '../../src/db/seeds/fresh';
-import { isPermission } from '../../src/program/permissions';
+import { isPermission, RETIRED_PERMISSIONS } from '../../src/program/permissions';
 
 /* The fresh start (npm run db:fresh) fills a database from fresh-data.json: what it holds must fit together. */
 type Row = Record<string, unknown>;
@@ -9,8 +9,10 @@ const d = data as unknown as Record<string, Row[]>;
 const ids = (table: string) => new Set(d[table]!.map((r) => r.id));
 
 describe('fresh seed data', () => {
-  it('every role permission is one the panel knows, and there is one Super Admin role', () => {
-    expect(d.role_permissions!.filter((p) => !isPermission(String(p.permission)))).toEqual([]);
+  it('every role permission is one the panel knows (or a retired one, which is ignored), and there is one Super Admin role', () => {
+    const unknown = d.role_permissions!.map((p) => String(p.permission)).filter((p) => !isPermission(p));
+    expect(unknown.filter((p) => !RETIRED_PERMISSIONS.includes(p))).toEqual([]);
+    expect(RETIRED_PERMISSIONS.filter(isPermission)).toEqual([]);
     expect(d.roles!.filter((r) => r.is_super)).toHaveLength(1);
     const roles = ids('roles');
     expect(d.role_permissions!.every((p) => roles.has(p.role_id))).toBe(true);

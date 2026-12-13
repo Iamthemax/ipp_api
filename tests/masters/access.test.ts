@@ -19,40 +19,40 @@ import { audits, NOBODY } from './helpers';
 
 /* Method, path, who may call it and the permission it needs (admin = a panel user with the permission), of every endpoint. */
 const ENDPOINTS = [
-  ['get', '/manage/masters', 'panel', null],
-  ['get', '/manage/masters/:kind', 'panel', null],
+  ['get', '/manage/masters', 'panel', ['masters.view', 'masters.edit']],
+  ['get', '/manage/masters/:kind', 'panel', ['masters.view', 'masters.edit', 'technologies.view', 'technologies.edit', 'batches.create', 'batches.edit']],
   ['post', '/manage/masters/:kind', 'admin', 'masters.edit'],
   ['patch', '/manage/masters/:kind/:id', 'admin', 'masters.edit'],
   ['delete', '/manage/masters/:kind/:id', 'admin', 'masters.edit'],
   ['get', '/manage/technologies/centres', 'panel', 'technologies.view'],
   ['put', '/manage/technologies/centres/:centreId', 'admin', 'technologies.edit'],
   ['post', '/manage/technologies/centres/:centreId/technologies', 'admin', 'technologies.edit'],
-  ['get', '/manage/documents', 'panel', null],
+  ['get', '/manage/documents', 'panel', ['masters.view', 'masters.edit']],
   ['post', '/manage/documents', 'admin', 'masters.edit'],
   ['patch', '/manage/documents/:id', 'admin', 'masters.edit'],
   ['delete', '/manage/documents/:id', 'admin', 'masters.edit'],
-  ['get', '/manage/fields', 'panel', null],
-  ['get', '/manage/fields/deleted', 'panel', null],
+  ['get', '/manage/fields', 'panel', ['masters.view', 'masters.edit']],
+  ['get', '/manage/fields/deleted', 'panel', ['masters.view', 'masters.edit']],
   ['post', '/manage/fields/:id/restore', 'admin', 'masters.edit'],
   ['post', '/manage/fields', 'admin', 'masters.edit'],
   ['post', '/manage/fields/test-validation', 'admin', 'masters.edit'],
   ['patch', '/manage/fields/:id', 'admin', 'masters.edit'],
   ['delete', '/manage/fields/:id', 'admin', 'masters.edit'],
-  ['get', '/manage/states', 'panel', null],
+  ['get', '/manage/states', 'panel', ['masters.view', 'masters.edit']],
   ['post', '/manage/states', 'admin', 'masters.edit'],
   ['patch', '/manage/states/:id', 'admin', 'masters.edit'],
   ['delete', '/manage/states/:id', 'admin', 'masters.edit'],
-  ['get', '/manage/districts', 'panel', null],
+  ['get', '/manage/districts', 'panel', ['masters.view', 'masters.edit', 'centres.view', 'centres.edit']],
   ['post', '/manage/districts', 'admin', 'masters.edit'],
   ['patch', '/manage/districts/:id', 'admin', 'masters.edit'],
   ['delete', '/manage/districts/:id', 'admin', 'masters.edit'],
-  ['get', '/manage/talukas', 'panel', null],
+  ['get', '/manage/talukas', 'panel', ['masters.view', 'masters.edit']],
   ['post', '/manage/talukas', 'admin', 'masters.edit'],
   ['patch', '/manage/talukas/:id', 'admin', 'masters.edit'],
   ['delete', '/manage/talukas/:id', 'admin', 'masters.edit'],
-  ['get', '/manage/centres', 'panel', null],
+  ['get', '/manage/centres', 'panel', ['centres.view', 'centres.edit', 'batches.view', 'batches.create', 'batches.edit']],
   ['post', '/manage/centres', 'admin', 'centres.edit'],
-  ['get', '/manage/centres/:id', 'panel', null],
+  ['get', '/manage/centres/:id', 'panel', ['centres.view', 'centres.edit']],
   ['patch', '/manage/centres/:id', 'admin', 'centres.edit'],
   ['patch', '/manage/centres/:id/status', 'admin', 'centres.edit'],
   ['delete', '/manage/centres/:id', 'admin', 'centres.edit'],
@@ -186,8 +186,73 @@ describe('who may call what', () => {
       const entry = doc.paths[path.replace(/:([A-Za-z]+)/g, '{$1}')]?.[method];
       expect(entry?.summary).toBeTruthy();
       expect(entry?.description).toBe(
-        auth === 'public' ? 'Public.' : can ? `A panel user. Permission: ${can}.` : 'A panel user.',
+        auth === 'public' ? 'Public.' : can ? `A panel user. Permission: ${[can].flat().join(' or ')}.` : 'A panel user.',
       );
     }
+  });
+});
+
+describe('reading the Masters needs its permission', () => {
+  /* Every read of the Masters pages, with what it is answered to. */
+  const READS = ['/manage/masters', '/manage/masters/GENDER', '/manage/documents', '/manage/fields', '/manage/fields/deleted', '/manage/states', '/manage/districts', '/manage/talukas'];
+
+  it('is refused (403) to a user whose role gives none of the Masters, and nothing is answered', async () => {
+    const user = await makePanelUser({ permissions: ['dashboard.view', 'students.view'] });
+    const centre = await makeCentre();
+    for (const path of [...READS, '/manage/masters/TECHNOLOGY', '/manage/centres', `/manage/centres/${centre}`]) {
+      const res = await request('get', path, user.token);
+      expect({ path, status: res.status, message: res.body.message, data: res.body.data }).toEqual({ path, status: 403, message: NOT_ALLOWED, data: null });
+    }
+  });
+
+  it('a Centre Auditor (as on live) keeps the technology list and their own centres for a batch, and nothing else', async () => {
+    const mine = await makeCentre({ name: 'Auditor Own Centre' });
+    const other = await makeCentre({ name: 'Another Centre' });
+    const auditor = await makePanelUser(
+      {
+        permissions: [
+          'approval.approve', 'batches.create', 'batches.edit', 'batches.export', 'batches.run', 'batches.size',
+          'batches.view', 'dashboard.view', 'documents.verify', 'documents.view', 'final_approved.view', 'followups.create',
+          'followups.view', 'students.create', 'students.edit', 'students.view', 'technologies.edit', 'technologies.view',
+        ],
+      },
+      { centres: [mine] },
+    );
+    const centres = await request('get', '/manage/centres', auditor.token).query({ limit: 100 });
+    expect(centres.status).toBe(200);
+    expect(centres.body.data.map((c: { id: string }) => c.id)).toEqual([mine]);
+    expect(centres.body.meta.total).toBe(1);
+    expect((await request('get', '/manage/masters/TECHNOLOGY', auditor.token)).status).toBe(200);
+    expect((await request('get', '/manage/technologies/centres', auditor.token)).status).toBe(200);
+    for (const path of [...READS, `/manage/centres/${mine}`, `/manage/centres/${other}`])
+      expect({ path, status: (await request('get', path, auditor.token)).status }).toEqual({ path, status: 403 });
+  });
+
+  it('a batch viewer (the Documentation Team) sees only their own centres; centres.view sees every centre', async () => {
+    const mine = await makeCentre();
+    const other = await makeCentre();
+    const team = await makePanelUser({ permissions: ['batches.view', 'students.view'] }, { centres: [mine] });
+    const ids = async (token: string) =>
+      ((await request('get', '/manage/centres', token).query({ limit: 100 })).body.data as { id: string }[]).map((c) => c.id);
+    expect(await ids(team.token)).toEqual([mine]);
+    const master = await makePanelUser({ permissions: ['centres.view'] }, { centres: [mine] });
+    expect(await ids(master.token)).toEqual(expect.arrayContaining([mine, other]));
+    expect((await request('get', `/manage/centres/${other}`, master.token)).status).toBe(200);
+    expect((await request('get', '/manage/districts', master.token)).status).toBe(200);
+    expect((await request('get', '/manage/talukas', master.token)).status).toBe(403);
+  });
+
+  it('technologies.view alone reads the TECHNOLOGY list, and no other list', async () => {
+    const user = await makePanelUser({ permissions: ['technologies.view'] });
+    expect((await request('get', '/manage/masters/TECHNOLOGY', user.token)).status).toBe(200);
+    for (const path of ['/manage/masters', '/manage/masters/GENDER', '/manage/masters/CASTE'])
+      expect({ path, status: (await request('get', path, user.token)).status }).toEqual({ path, status: 403 });
+  });
+
+  it('masters.view reads every list, document, field and place, but not the Center Master', async () => {
+    const user = await makePanelUser({ permissions: ['masters.view'] });
+    for (const path of [...READS, '/manage/masters/TECHNOLOGY'])
+      expect({ path, status: (await request('get', path, user.token)).status }).toEqual({ path, status: 200 });
+    expect((await request('get', '/manage/centres', user.token)).status).toBe(403);
   });
 });

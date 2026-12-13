@@ -87,7 +87,7 @@ describe('batch size', () => {
     /* Another centre is not its own. */
     expect((await put(path('batch', other), auditor.token, { size: 12 })).status).toBe(404);
     /* The centre's other settings stay with Settings: Edit. */
-    for (const key of ['support', 'welcome', 'help', 'rejection']) {
+    for (const key of ['support', 'welcome', 'help']) {
       expect((await get(path(key), auditor.token)).status).toBe(403);
       expect((await put(path(key), auditor.token, {})).status).toBe(403);
     }
@@ -98,11 +98,11 @@ describe('settings of each centre', () => {
   it('are their own: saving one centre leaves the others at theirs', async () => {
     const other = await makeCentre({ name: 'Other Centre' });
     await save('batch', { size: 12 });
-    await save('rejection', { enabled: true });
+    await save('support', { message: 'Please visit the Nashik centre office.' });
     expect((await get(path('batch', other), admin.token)).body.data.size).toBe(30);
-    expect((await get(path('rejection', other), admin.token)).body.data.enabled).toBe(false);
-    expect((await get(path('rejection'), admin.token)).body.data).toEqual({
-      enabled: true,
+    expect((await get(path('support', other), admin.token)).body.data.updated_at).toBeNull();
+    expect((await get(path('support'), admin.token)).body.data).toMatchObject({
+      message: 'Please visit the Nashik centre office.',
       updated_at: expect.any(String),
       updated_by: 'Settings Admin',
     });
@@ -120,7 +120,7 @@ describe('settings of each centre', () => {
     /* Read-only: settings.view without settings.edit. */
     const reader = await makePanelUser({ permissions: ['settings.view'] }, { centres: [centre] });
     expect((await get(path('help'), reader.token)).status).toBe(200);
-    expect((await put(path('rejection'), reader.token, { enabled: true })).status).toBe(403);
+    expect((await put(path('support'), reader.token, { message: 'Please visit the centre office.' })).status).toBe(403);
     const nobody = await makePanelUser({ permissions: ['students.view'] });
     expect((await get(path('help'), nobody.token)).status).toBe(403);
   });

@@ -122,8 +122,8 @@ async function view(account: StudentAccount) {
       registration_id: p.registration_code!,
       registration_number: p.registration_number,
       /*
-       * What the student reads as the status: Submitted until the final approval (Head Office in Sarthi, or the Super Admin
-       * while Head Office approval is off, come back by the link as stage APPROVED), then Approved.
+       * What the student reads as the status: Submitted until the final approval (stage APPROVED, given by the last officer
+       * level that is on), then Approved.
        */
       status: p.approval_stage === 'APPROVED' ? 'APPROVED' : p.status,
       aadhaar_masked: aadhaarMasked,

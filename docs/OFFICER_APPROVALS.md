@@ -1,4 +1,4 @@
-# Officer approvals in IPP (Divisional Officer → COEP → Head Office / Super Admin)
+# Officer approvals in IPP (Divisional Officer → COEP → Head Office)
 
 The officers' approval chain that ran in Sarthi (`sarthi_api/docs/ipp-approvals.md`) runs in IPP itself. The rules, the
 screens and the answers are Sarthi's, unchanged: an officer sees and does in IPP exactly what they saw and did in Sarthi. The
@@ -13,23 +13,28 @@ The link to Sarthi is removed: the officers always decide here.
 `AUDITOR` = `approval_stage` NULL (a form in a batch, sent back to the Auditor), `SUPER_ADMIN` = `ADMIN`; the others are the same.
 `stageLabel`: With IPP Auditor, With Divisional Officer, With COEP, With Head Office, With Super Admin, Final approved.
 
+With every level on (a level that is off is skipped both ways; see "Approval chain switches" below):
+
 | Stage | Who | Approve → | Reject (reason required) → |
 |---|---|---|---|
 | `DIVISION` | permission `officer.division`, batches of the user's districts | `COEP` | `AUDITOR` |
-| `COEP` | `officer.coep` | `HEAD_OFFICE`, or `SUPER_ADMIN` while Head Office approval is off | `DIVISION` |
-| `HEAD_OFFICE` | `officer.head_office`, while Head Office approval is on | `APPROVED` | `COEP` |
-| `SUPER_ADMIN` | the Super Admin, while Head Office approval is off | `APPROVED` | `COEP` |
+| `COEP` | `officer.coep` | `HEAD_OFFICE` | `DIVISION` |
+| `HEAD_OFFICE` | `officer.head_office` | `APPROVED` | `COEP` |
+| `SUPER_ADMIN` (old) | the Super Admin, only for forms still left there | `APPROVED` | the last level before it that is on |
 
+- The approval of the **last level that is on** is the final one (`finalLevel`, src/program/chain.ts): COEP while the Head
+  Office is off, the Divisional Officer while COEP and the Head Office are off. At least one level is always on.
+- `SUPER_ADMIN` (`ADMIN`) is no longer reached. It was the final step while Head Office approval was off; forms left there
+  stay the Super Admin's to decide, and move to `HEAD_OFFICE` when the Head Office is switched on again.
 - A reason (3–500 characters after trim) is required to reject, and to approve at a level that approved the form before (the
   events of that level not cleared): `reasonRequired`.
-- The Super Admin sees everything and decides only at `SUPER_ADMIN`.
+- The Super Admin sees everything and decides only forms at `SUPER_ADMIN`.
 - `reached` (internal) = the highest level the form has reached: 1 DIVISION, 2 COEP, 3 HEAD_OFFICE / SUPER_ADMIN, 4 APPROVED,
   from its current stage and its approval events that are not cleared. 0 = nobody sees it.
 - Who sees what: `officer.division` = forms of batches of the user's districts with `reached` ≥ 1; `officer.coep` = `reached` ≥ 2;
   `officer.head_office` = `reached` ≥ 3; the Super Admin and `officer.view` alone = every form with `reached` ≥ 1. More than one
   permission = all of what each allows. Anything else answers 404.
-- Head Office approval: setting `head_office_approval` (default on). Changing it moves every form waiting at the other final
-  stage, in the same transaction (event `MOVE`).
+- Head Office approval is the `head_office` switch of `settings.officer_chain` (default on); see "Approval chain switches".
 
 ## Permissions (module `officer`, catalogue src/program/permissions.ts)
 
@@ -37,13 +42,17 @@ The link to Sarthi is removed: the officers always decide here.
 the roles Divisional Officer, COEP and Head Officer (view + their level); the Super Admin can change them like any role.
 A Divisional Officer's districts: `panel_user_districts` (Users page, Super Admin only).
 
-## API (`/api/v1/manage/officer`, panel session)
+A batch's district is its students' district (all of one; the centre's only when none of them has one), not the centre's,
+and the Divisional Officer of that district decides it. So students of another district than their centre's go in a batch of
+their own. Kept so on purpose (decided 2026-12-12), not an oversight.
+
+## API (`/api/v1/ipp/manage/officer`, also served under `/api/v1/edp`; panel session)
 
 Answers and shapes are those of Sarthi's `/api/v1/ipp-approvals` (`sarthi_admin/src/modules/ipp-approvals/types`):
 
 | | Who | |
 |---|---|---|
-| `GET /summary` | an officer | `{ stages, districts, headOfficeEnabled, toDecide, sentBack, counts, views }` |
+| `GET /summary` | an officer | `{ stages, districts, headOfficeEnabled, chain, toDecide, sentBack, counts, views }` |
 | `GET /dashboard?centreCode` | an officer | pipeline, batches, inTraining, courses, centres, open |
 | `GET /applications` | an officer | `ApplicationRow[]` + meta; query `page, limit, search, view, stage, past, batchStatus, course, batchId, districtId, centreCode, sortBy=stageUpdatedAt\|name\|registrationId, sortOrder` |
 | `GET /applications/:id` | an officer | `ApplicationDetail` |
@@ -70,35 +79,48 @@ the districts). See docs/RUNBOOK_OFFICERS.md.
 
 `settings.officer_chain` = `{ division, coep, head_office }`, all `true` by default. A level that is off is skipped in both
 directions: an approval goes to the next level that is on, and a rejection goes to the previous level that is on, or to the
-Auditor. The Auditor and the final level are never skipped: with `head_office` off, the Super Admin (stage `ADMIN`) gives the
-final approval. New batches, and forms the Auditor approves again after a rejection, go to the first level that is on.
+Auditor. The Auditor is never skipped, and at least one level stays on (409 `CHAIN_EMPTY` otherwise). The last level that is
+on gives the final approval. New batches, and forms the Auditor approves again after a rejection, go to the first level that
+is on.
 
 - `GET /manage/officer/chain` returns `{ division, coep, headOffice, updatedAt, updatedBy }`.
 - `PUT /manage/officer/chain` (Super Admin) takes any of `{ division?, coep?, headOffice? }` and returns the same plus
   `moved`.
   - Forms waiting at a level switched off move, in the same transaction, to where an approval from that level would go now.
     The move is recorded as a `MOVE` event with the role "Super Admin".
-  - Head Office ↔ Super Admin swap their waiting forms.
+  - Where that is the final approval (the level switched off was the last one on), only the forms an officer's approval
+    brought there are final approved (and the centre is told); the others go back to the last level before it that is on,
+    to decide. No form is final approved without an officer's approval.
+  - Forms left at `ADMIN` move to `HEAD_OFFICE` when the Head Office is switched on again.
   - A level switched back on takes no form back.
 - `GET`/`PUT /manage/officer/head-office` still work; they are the `headOffice` switch.
-- `GET /manage/officer/summary` also has `chain` and `decidesHere`. `decidesHere` is `false` while the link to Sarthi is on.
+- `GET /manage/officer/summary` also has `chain`.
 
 ## The Auditor's notifications (added)
 
-When forms get the final approval, decided in IPP or received from Sarthi, the centre of the batch is told. There is one
-notification per batch and day, its count grows during the day, and it becomes unread again when it does.
+When forms get the final approval (from the last level that is on, or by a chain switch), the centre of the batch is told.
+There is one notification per batch and day, its count grows during the day, and it becomes unread again when it does.
 
-- `GET /manage/notifications?page&limit` (`batches.view`, the user's centres only) returns
+- `GET /manage/notifications?page&limit` (`final_approved.view`, the user's centres only) returns
   `{ id, kind: 'FINAL_APPROVED', title, body, batch: { id, code, name }, createdAt, read }[]`. `meta.unread` is the number
   of unread notifications.
 - `POST /manage/notifications/read` with `{ ids? }` marks them read; no ids means all. It returns `{ unread }`.
+
+## The officers' "To decide" (added)
+
+An officer who decides sees **To decide** in the top bar of their screen, with the number of forms waiting for their
+decision now (the dashboard's To decide, from `GET /manage/officer/summary`; part of it may be forms sent back to them).
+It is asked again every minute while the tab is shown and after each decision, and opens the To decide list. Nothing is
+stored for it: no notification rows, no read marks, no e-mail. A login that only reads (`officer.view` alone) does not see it.
+Officers are not e-mailed about forms waiting for them (decided 2026-12-12).
 
 ## Forms filled at the centre (added)
 
 Permission `students.create`. Migration 0019 gives it to the roles that already have `students.edit`.
 
 - `POST /manage/applicants/new` with `{ first_name, middle_name?, last_name, email, mobile_number, centre_id? }`.
-  - It makes a verified account with no known password; the student can set one later with "Forgot password".
+  - It makes a verified account with no known password. Students do not log in while self-registration is closed; if it is
+    opened, the student can set a password with "Forgot password".
   - The centre is the user's only centre, or `centre_id`, which must be one of the user's centres.
   - An e-mail or mobile number that is already registered gets 409 `STUDENT_EXISTS`.
 - `/manage/applicants/:id/draft` (`GET`), `…/steps/:step` (`PUT`), `…/documents` (`POST`), `…/documents/:docType`
@@ -107,3 +129,17 @@ Permission `students.create`. Migration 0019 gives it to the roles that already 
 - `GET /manage/settings/registration` returns `{ open }`. `PUT` (Super Admin) changes it. When it is closed:
   - `POST /auth/register` gets 403 `REGISTRATION_CLOSED`;
   - `GET /options` returns `registration_open: false`.
+
+## No sending back to the candidate
+
+The centre fills in the students' forms and the students do not sign in, so a form is never sent back to the candidate. The
+Auditor corrects a form with **Edit form** while it is with them or waits for a batch, and approves it. A form an officer
+rejects back to the Auditor (the first officer level that is on rejects it) is still in its batch: the Auditor corrects it and
+**Resubmits it to the officers** (the same approval, with what was corrected as its reason), and it goes straight back to the
+first officer level that is on, in that batch. A later level's rejection goes to the level before it, not to the Auditor.
+
+The old "Reject and send back to candidate" (`POST /manage/applicants/:id/return`, the permission `approval.return` and the
+centre setting `rejection`) was taken out. A role that still has `approval.return` in `role_permissions` keeps the row, which
+is ignored; the `rejection` rows of `centre_settings` stay unused. A return made before is still shown in the student's
+history. If one were still open, its form would stay with the candidate: check before deploying that none is
+(`SELECT count(*) FROM application_returns WHERE resubmitted_at IS NULL`, expected 0).

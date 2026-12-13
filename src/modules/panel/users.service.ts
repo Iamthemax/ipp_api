@@ -197,7 +197,8 @@ async function checkRole(db: Db, id: string): Promise<{ is_super: boolean }> {
 async function checkCentres(db: Db, ids: string[], all: boolean, isSuper: boolean): Promise<void> {
   if (isSuper || all) return;
   if (!ids.length) throw AppError.validation([{ field: 'body.centre_ids', message: 'Select at least one centre, or all centres' }]);
-  const found = await rows<{ id: string }>(`SELECT id FROM centres WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [ids], db);
+  /* Locked until the user is saved: a centre being deleted meanwhile waits, then sees this user (or is gone first). */
+  const found = await rows<{ id: string }>(`SELECT id FROM centres WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL FOR SHARE`, [ids], db);
   if (found.length !== ids.length) throw AppError.validation([{ field: 'body.centre_ids', message: 'Centre not found' }]);
 }
 

@@ -13,7 +13,7 @@ decisions taken with the product owner (9 Dec 2026). Sarthi's side (`sarthi_api`
 | 4 | Today's users | ADMIN → Super Admin. VIEWER → role "Viewer" (every view and export permission), all centres |
 | 5 | Batches | Stay one district each. A batch belongs to a centre; its students are of that centre; the centre is of the batch's district |
 | 6 | Settings | Batch size, support, welcome, help, rejection: **per centre only** (no default). Until a centre saves one, the code's defaults apply to it |
-| 7 | Technologies | The technology names stay a master (Dropdown lists → TECHNOLOGY). **Which technologies a centre offers** is set per centre, by that centre's users. The form offers the technologies of the centre the student chose |
+| 7 | Technologies | The technology names stay a master (Dropdown lists → TECHNOLOGY). **Which technologies a centre offers** is set per centre, by that centre's users (the Super Admin adds a new technology to a centre, but ticks none: kept so on purpose, decided 2026-12-12). The form offers the technologies of the centre the student chose |
 | 8 | Dashboard | "Auditor Dashboard" → "Dashboard". Approval stage names (Sent back to the Auditor, …) stay: they are workflow stages and part of the Sarthi contract |
 | 9 | Users and roles | Managed by Super Admin only (never grantable), so nobody can change their own access |
 | 10 | Student registration | The student **chooses a centre at sign-up** (every active centre is listed). It is stored on the account, pre-fills the form's Center Name, and decides the technologies offered, the Welcome / Support / Help texts and which panel users see the student |
@@ -43,7 +43,7 @@ decisions taken with the product owner (9 Dec 2026). Sarthi's side (`sarthi_api`
 | Dashboard | `dashboard.view` | yes |
 | Students | `students.view`, `students.export`, `students.delete` (trash, restore), `students.edit` (form, documents) | yes |
 | Documents | `documents.view` (view, download, ZIP), `documents.verify` | yes |
-| Approval | `approval.approve`, `approval.return` | yes |
+| Approval | `approval.approve` (also resubmits a form an officer rejected back to the Auditor) | yes |
 | Follow-ups | `followups.view`, `followups.create` | yes |
 | Batches | `batches.view`, `batches.create`, `batches.edit` (details, add students), `batches.run` (start, end), `batches.export` | yes |
 | Batch changes | `batch_changes.manage` (clear history, change batch) | yes |
@@ -56,8 +56,12 @@ decisions taken with the product owner (9 Dec 2026). Sarthi's side (`sarthi_api`
 | Activity log | `activity.view` | no |
 | Users, roles | Super Admin only | – |
 
-Look-ups the pages need (centres of the user, dropdown lists, documents, form fields) stay readable by every signed-in panel
-user; changing them needs the permission.
+Reading the Masters needs their permission too, as the portal's pages do (`src/modules/masters/access.ts`): the dropdown
+lists, documents, form fields, states and talukas `masters.view` or `masters.edit`; the districts also `centres.view` /
+`centres.edit` (the Center Master's filter); the Center Master `centres.view` or `centres.edit`. Two look-ups stay open to
+the pages that need them, no wider: `GET /manage/centres` to `batches.view` / `create` / `edit` with **only the user's own
+centres** (a batch's centre), and `GET /manage/masters/TECHNOLOGY` (that list only) to `technologies.view` / `edit` and
+`batches.create` / `edit`. The student form's own choices come from the public `/edp/options`, as before.
 
 ## Enforcement
 

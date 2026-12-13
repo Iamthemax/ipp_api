@@ -75,6 +75,7 @@ const HOLDERS = {
   centres: ['center', 'centers'],
   forms: ["student's form", "students' forms"],
   batches: ['batch', 'batches'],
+  users: ['user', 'users'],
 } as const;
 type Holder = keyof typeof HOLDERS;
 /* "FROM … WHERE …" of the rows that hold a record, from constants only. */
@@ -94,6 +95,8 @@ export const countsSql = (heldBy: HeldBy) =>
 const remedy = (held: Holder[]) => {
   /* Students' forms and batches stay: deactivating is the only way. */
   if (held.includes('forms') || held.includes('batches')) return '';
+  /* A center's users: given other centers (Users → Edit), they no longer hold it. */
+  if (held.length === 1 && held[0] === 'users') return ', or give those users other centers first (Users)';
   const children = held.length === 1 && (held[0] === 'districts' || held[0] === 'talukas') ? held[0] : null;
   return children ? `, or move or delete the ${children} first` : ', or remove those records first';
 };

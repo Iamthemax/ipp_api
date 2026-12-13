@@ -6,8 +6,8 @@ import { uuid } from '../../lib/text';
 import { centreSql } from '../../program/scope';
 
 /*
- * The bell of the panel: a centre's users (batches.view) are told when forms of their batches get the final approval
- * (program/chain.ts notifyFinalApproved), by an officer in IPP or in Sarthi. Read or not per user.
+ * The bell of the panel: a centre's users (final_approved.view) are told when forms of their batches get the final approval
+ * (program/chain.ts notifyFinalApproved), from the last officer level that is on or by a chain switch. Read or not per user.
  */
 export const notificationsQuery = listQuery(['updatedAt'] as const);
 export const readBody = z

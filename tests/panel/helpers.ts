@@ -111,3 +111,14 @@ export const setRejection = (enabled: boolean, centre?: string) =>
      ON CONFLICT (centre_id, key) DO UPDATE SET value = EXCLUDED.value`,
     [JSON.stringify({ enabled }), centre ?? null],
   );
+
+/*
+ * A form sent back to the candidate before sending back was taken out (the row the old POST /return made, e-mail sent), for
+ * the history and the candidate's correction that still read it. Test database only.
+ */
+export const sentBackBefore = (accountId: string, by: { id: string; name: string }, reason = 'The Aadhaar card photo is not readable') =>
+  pool.query(
+    `INSERT INTO application_returns (application_id, reason, panel_user_id, actor_name, email_status, email_at)
+     SELECT id, $2, $3, $4, 'SENT', now() FROM applications WHERE account_id = $1`,
+    [accountId, reason, by.id, by.name],
+  );

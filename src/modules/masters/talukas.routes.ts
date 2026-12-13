@@ -1,4 +1,5 @@
 import { Api } from '../../http/api';
+import { MASTERS } from './access';
 import { created, ok } from '../../http/respond';
 import { idParams } from './common.schemas';
 import { by } from './common.service';
@@ -14,6 +15,7 @@ talukasApi.get(
   '/manage/talukas',
   {
     auth: 'panel',
+    can: MASTERS,
     summary: 'The talukas by district and name (search in name, code and district; filters: status, district_id)',
     returns: `${TALUKA}[], with paging`,
     query: talukaListQuery,

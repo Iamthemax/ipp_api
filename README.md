@@ -53,7 +53,7 @@ The portal uses it with `VITE_API_PROXY_TARGET=http://localhost:5101` in the por
 | `npm run typecheck` · `npm run lint` · `npm test`          | checks; the tests run on the database of `.env.test`               |
 | `npm run db:status` · `db:migrate` · `db:seed`             | database (`db:migrate:prod`, `db:seed:prod` run the compiled ones) |
 | `npm run db:fresh` (`db:fresh:prod`)                       | empty the database and fill the Super Admin's setup (above)        |
-| `PANEL_PASSWORD=… npm run panel:admin -- <email> "<name>"` | make a panel ADMIN, or give one a new password                     |
+| `PANEL_PASSWORD=… npm run panel:admin -- <email> "<name>"` | make a Super Admin, or give that user a new password and the Super Admin role (in the `.env` database) |
 | `npm run import:legacy -- --dry-run` / `-- --yes`          | copy the earlier system's data into an empty database (below)      |
 
 ## Layout
@@ -77,9 +77,10 @@ not be edited).
 | Panel ADMIN (the Auditor) | everything in the panel                                         |
 | Panel VIEWER              | views and downloads; every change is refused (403)              |
 
-Approval: every document verified → approved by the Auditor → in a batch (of one district, exactly its batch size: Settings, a default and
-a size per district) → with the Divisional Officer → COEP → Head Office, or the Super Admin while Head Office approval is off → approved.
-The officers decide in IPP (Approvals, [docs/OFFICER_APPROVALS.md](docs/OFFICER_APPROVALS.md)); a rejection goes back one level at a time.
+Approval: every document verified → approved by the Auditor → in a batch (of one district and one centre, at most its centre's batch
+size: Settings) → with the Divisional Officer → COEP → Head Office → approved. The Super Admin can switch officer levels off; a level that
+is off is skipped, and the last level that is on gives the final approval. The officers decide in IPP (Approvals,
+[docs/OFFICER_APPROVALS.md](docs/OFFICER_APPROVALS.md)); a rejection goes back one level at a time.
 
 ## Sarthi
 

@@ -42,6 +42,12 @@ export const FIELD_KIND: Record<string, ProgramKind> = {
   technology: 'TECHNOLOGY',
 };
 export const YES_NO = ['Yes', 'No'] as const;
+/*
+ * "Is Candidate Disability Above 40% ?": an own field of the form (Masters → Form fields, Radio, choices "No" and "Yes"), the
+ * answer the "Disability Above 40%" filter reads. An own field's key is made from its label, so the field must be added with
+ * exactly that label, and its choices named Yes and No, for the filter to find its answers.
+ */
+export const DISABILITY_ABOVE_40 = 'x_is_candidate_disability_above_40';
 
 /* Longest names and orders of every master. */
 export const NAME_MAX = 150;
@@ -110,9 +116,10 @@ export const LIST_NAMES: Record<string, string> = { [FOLLOW_UP_KIND]: 'Follow-up
 
 /*
  * A submitted form: the Auditor verifies each document and approves it (BATCH: waiting for a batch), then puts it into a
- * batch, which sends it on to the Divisional Officer → COEP → Head Office, or the Super Admin (stage ADMIN) while Head Office
- * approval is off → APPROVED. A rejected student goes back one stage, in the same batch; from the Divisional Officer, back to
- * the Auditor (no stage), whose new approval sends it straight to the Divisional Officer. The officers decide in IPP
+ * batch, which sends it on to the Divisional Officer → COEP → Head Office → APPROVED; a level the Super Admin switched off is
+ * skipped, and the last level that is on gives the final approval (stage ADMIN, the Super Admin's while Head Office was off,
+ * is no longer reached). A rejected student goes back one level that is on, in the same batch; from the first, back to the
+ * Auditor (no stage), whose new approval sends it straight to the first level that is on. The officers decide in IPP
  * (Approvals, docs/OFFICER_APPROVALS.md).
  */
 export const OFFICER_STAGES = ['DIVISION', 'COEP', 'HEAD_OFFICE', 'ADMIN', 'APPROVED'] as const;
@@ -157,8 +164,12 @@ export const APPLICATION_STAGES = {
   ...STAGE_STATUS,
 } as const;
 export type ApplicationStage = keyof typeof APPLICATION_STAGES;
-/* Stages counted in the total but with no tile and no filter option: the old online sign-ups. */
-export const HIDDEN_STAGES: readonly string[] = ['VERIFIED'];
+/*
+ * Stages counted in the total but with no tile and no filter option: the old online sign-ups, forms sent back to the
+ * candidate (no longer possible: the centre fills in the forms; only a return made before could still be open), and the
+ * Super Admin's final approval (ADMIN: no longer reached, see OFFICER_STAGES).
+ */
+export const HIDDEN_STAGES: readonly string[] = ['VERIFIED', 'WITH_CANDIDATE', 'ADMIN'];
 
 /* --------------------------------------------------------------------------------------------------------------- batches */
 

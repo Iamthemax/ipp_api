@@ -22,7 +22,7 @@ import { actor, applicationOf, FINALLY_APPROVED, lockedApplication, NO_FILE, stu
 
 /*
  * Approves the submitted forms that are with the Auditor, once every uploaded document is verified: a form then waits for a
- * batch, or, sent back by the Divisional Officer and still in its batch, goes straight to the Divisional Officer again.
+ * batch, or, sent back by the officers and still in its batch, goes straight to the first officer level that is on again.
  * `reason` = why, kept in the history of each form approved; required (422) when one of them is approved a second time
  * (DECIDED_BY_AUDITOR). `waiting` = forms with a document still to verify (or none at all), not approved.
  */
