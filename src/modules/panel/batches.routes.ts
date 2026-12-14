@@ -3,11 +3,22 @@ import { Api } from '../../http/api';
 import { panelOf } from '../../http/auth';
 import { finalShownAs, shownBatch } from '../../program/final-view';
 import { created, ok } from '../../http/respond';
+import { PDF_MIME } from '../../lib/pdf';
 import { XLSX_MIME } from '../../lib/xlsx';
-import { batchExport } from './batch-export.service';
-import { addMembersBody, batchListQuery, batchParams, batchRunBody, batchStartBody, createBatchBody, updateBatchBody } from './batches.schemas';
+import { batchExport, batchPdf } from './batch-export.service';
+import {
+  addMembersBody,
+  batchListQuery,
+  batchParams,
+  batchPdfQuery,
+  batchRunBody,
+  batchStartBody,
+  createBatchBody,
+  updateBatchBody,
+} from './batches.schemas';
 import { addMembers, batch, createBatch, endBatch, listBatches, startBatch, updateBatch } from './batches.service';
 import { disposition, send } from './files.service';
+import { batchesExcel, batchesPdf } from './list-exports.service';
 
 export const batchesApi = new Api('Panel: batches');
 const api = batchesApi;
@@ -46,6 +57,37 @@ api.post(
     created(res, await shown(res, await createBatch(req, panelOf(res), body)), 'Batch created and sent for officer approval'),
 );
 
+/* Every batch of the list as filtered (not only the page in view); before /manage/batches/:id, which would take the name. */
+api.get(
+  '/manage/batches/export.xlsx',
+  {
+    auth: 'panel', can: 'batches.view',
+    summary:
+      'Every batch of the Batches list as filtered (the same filters), as an Excel workbook of all its columns (IPP_Batches_YYYY-MM-DD.xlsx)',
+    file: XLSX_MIME,
+    query: batchListQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await batchesExcel(query, panelOf(res), await finalShownAs(panelOf(res)));
+    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  '/manage/batches/export.pdf',
+  {
+    auth: 'panel', can: 'batches.view',
+    summary:
+      'Every batch of the Batches list as filtered, as a PDF list of the columns the page shows (IPP_Batches_YYYY-MM-DD.pdf; 409 EXPORT_TOO_LARGE past 10,000 rows)',
+    file: PDF_MIME,
+    query: batchListQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await batchesPdf(query, panelOf(res), await finalShownAs(panelOf(res)));
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
+  },
+);
+
 api.get(
   '/manage/batches/:id',
   { auth: 'panel', can: 'batches.view', scope: { batch: 'id' }, summary: 'One batch with its students', returns: 'BatchDetail', params: batchParams, notFound: NOT_FOUND },
@@ -65,6 +107,23 @@ api.get(
   async ({ res, params }) => {
     const { fileName, data } = await batchExport(params.id);
     await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  '/manage/batches/:id/export.pdf',
+  {
+    auth: 'panel', can: 'batches.export', scope: { batch: 'id' },
+    summary:
+      "The batch's students as a PDF: layout=list (the default) a table of the main columns, layout=details a block per student with every registration field and its documents; the batch's details head it",
+    file: PDF_MIME,
+    params: batchParams,
+    query: batchPdfQuery,
+    notFound: NOT_FOUND,
+  },
+  async ({ res, params, query }) => {
+    const { fileName, data } = await batchPdf(params.id, query.layout, await finalShownAs(panelOf(res)));
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
   },
 );
 

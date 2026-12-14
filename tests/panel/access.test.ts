@@ -40,15 +40,22 @@ const ENDPOINTS: Row[] = [
   ['delete', '/manage/roles/:id', 'super', null],
   ['get', '/manage/activity', 'panel', 'activity.view'],
   ['get', '/manage/overview', 'super', null],
+  ['get', '/manage/overview/export.xlsx', 'super', null],
+  ['get', '/manage/overview/export.pdf', 'super', null],
   ['get', '/manage/summary', 'panel', ['students.view', 'dashboard.view']],
   ['get', '/manage/filters', 'panel', ['students.view', 'dashboard.view', 'batches.view', 'settings.view']],
   ['get', '/manage/applicants', 'panel', ['students.view', 'batches.view']],
   ['get', '/manage/applicants/trash', 'panel', 'students.delete'],
+  ['get', '/manage/applicants/trash/export.xlsx', 'panel', 'students.delete'],
+  ['get', '/manage/applicants/trash/export.pdf', 'panel', 'students.delete'],
   ['get', '/manage/applicants/export.xlsx', 'panel', 'students.export'],
+  ['get', '/manage/applicants/export.pdf', 'panel', 'students.export'],
   ['delete', '/manage/applicants/:id', 'panel', 'students.delete', { student: 'id' }],
   ['post', '/manage/applicants/:id/restore', 'panel', 'students.delete', { student: 'id' }],
   ['get', '/manage/applicants/:id', 'panel', ['students.view', 'batches.view'], { student: 'id' }],
   ['get', '/manage/dashboard', 'panel', 'dashboard.view'],
+  ['get', '/manage/dashboard/export.xlsx', 'panel', 'dashboard.view'],
+  ['get', '/manage/dashboard/export.pdf', 'panel', 'dashboard.view'],
   ['post', '/manage/applicants/approve-selected', 'panel', 'approval.approve'],
   ['post', '/manage/applicants/:id/approve', 'panel', 'approval.approve', { student: 'id' }],
   ['post', '/manage/applicants/:id/documents/:docType/verify', 'panel', 'documents.verify', { student: 'id' }],
@@ -66,9 +73,12 @@ const ENDPOINTS: Row[] = [
   ['get', '/manage/applicants/:id/follow-ups', 'panel', 'followups.view', { student: 'id' }],
   ['post', '/manage/applicants/:id/follow-ups', 'panel', 'followups.create', { student: 'id' }],
   ['get', '/manage/batches', 'panel', 'batches.view'],
+  ['get', '/manage/batches/export.xlsx', 'panel', 'batches.view'],
+  ['get', '/manage/batches/export.pdf', 'panel', 'batches.view'],
   ['post', '/manage/batches', 'panel', 'batches.create'],
   ['get', '/manage/batches/:id', 'panel', 'batches.view', { batch: 'id' }],
   ['get', '/manage/batches/:id/export.xlsx', 'panel', 'batches.export', { batch: 'id' }],
+  ['get', '/manage/batches/:id/export.pdf', 'panel', 'batches.export', { batch: 'id' }],
   ['patch', '/manage/batches/:id', 'panel', 'batches.edit', { batch: 'id' }],
   ['post', '/manage/batches/:id/members', 'panel', 'batches.edit', { batch: 'id' }],
   ['post', '/manage/batches/:id/start', 'panel', 'batches.run', { batch: 'id' }],
@@ -76,6 +86,8 @@ const ENDPOINTS: Row[] = [
   ['post', '/manage/batches/:id/remove', 'panel', 'batches.remove', { batch: 'id' }],
   ['post', '/manage/batches/:id/dissolve', 'panel', 'batches.remove', { batch: 'id' }],
   ['get', '/manage/batch-removals', 'panel', 'batches.remove'],
+  ['get', '/manage/batch-removals/export.xlsx', 'panel', 'batches.remove'],
+  ['get', '/manage/batch-removals/export.pdf', 'panel', 'batches.remove'],
   ['get', '/manage/settings/batch-removals', 'panel', null],
   ['put', '/manage/settings/batch-removals', 'super', null],
   ['get', '/manage/settings/batch-sizes', 'panel', ['batches.create', 'batches.edit', 'batches.size', 'settings.view']],
@@ -88,7 +100,7 @@ const ENDPOINTS: Row[] = [
   ['get', '/manage/centres/:centreId/settings/help', 'panel', 'settings.view', { centre: 'centreId' }],
   ['put', '/manage/centres/:centreId/settings/help', 'panel', 'settings.edit', { centre: 'centreId' }],
   /* The officers' approval chain (docs/OFFICER_APPROVALS.md). */
-  ...(['/summary', '/dashboard', '/applications', '/applications/export.xlsx', '/applications/:id', '/applications/:id/documents/:code', '/batches', '/batches/export.xlsx', '/batches/:id', '/districts', '/centres', '/genders', '/chain', '/head-office'].map(
+  ...(['/summary', '/dashboard', '/dashboard/export.xlsx', '/dashboard/export.pdf', '/applications', '/applications/export.xlsx', '/applications/export.pdf', '/applications/:id', '/applications/:id/documents/:code', '/batches', '/batches/export.xlsx', '/batches/export.pdf', '/batches/:id', '/districts', '/centres', '/genders', '/chain', '/head-office'].map(
     (p): Row => ['get', `/manage/officer${p}`, 'panel', ['officer.view', 'officer.division', 'officer.coep', 'officer.head_office']],
   )),
   ...(['/approve', '/batches/:id/approve', '/applications/:id/approve', '/applications/:id/reject'].map(
@@ -134,10 +146,10 @@ beforeAll(async () => {
 afterAll(closeDatabase);
 
 describe('who may call the panel', () => {
-  it('has the 97 endpoints of the panel, each with its guard, permissions and scope', () => {
+  it('has the 113 endpoints of the panel, each with its guard, permissions and scope', () => {
     const shown = (list: Row[]) => list.map((e) => JSON.stringify(e.slice(0, 4).concat(e[4] ? [e[4]] : []))).sort();
     expect(shown(declared().map((e) => [e.method, e.path, e.auth, e.can ?? null, e.scope] as Row))).toEqual(shown(ENDPOINTS));
-    expect(ENDPOINTS).toHaveLength(97);
+    expect(ENDPOINTS).toHaveLength(113);
   });
 
   it.each(ENDPOINTS.filter(([, , auth]) => auth !== 'public'))('%s %s needs a panel session', async (method, path) => {

@@ -3,6 +3,7 @@ import { blankAsMissing } from '../../lib/paging';
 import { content, isDate, uuid } from '../../lib/text';
 import { BATCH_NAME_MAX, BATCH_SIZE, DELIVERY_MODES } from '../../program/constants';
 import { blankToNull, panelListQuery, studentIds } from './common';
+import { pdfLayout } from './students.schemas';
 
 export const batchParams = z.object({ id: uuid() });
 
@@ -133,3 +134,6 @@ export const batchRunBody = z
   })
   .strict();
 export type BatchRunBody = z.infer<typeof batchRunBody>;
+
+/* The PDF of one batch's students: a list of the main columns (list, the default) or a block per student (details). */
+export const batchPdfQuery = z.object({ layout: pdfLayout });

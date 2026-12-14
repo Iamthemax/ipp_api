@@ -4,21 +4,25 @@ import { rows, transaction, type Db } from '../../db/pool';
 import { can, type PanelUser } from '../../http/auth';
 import { AppError } from '../../http/errors';
 import { today } from '../../lib/dates';
+import { detailsPdf, listPdf, type PdfRecord } from '../../lib/pdf';
 import { SHEET_MAX_ROWS, xlsxBook, type Sheet, type SheetRow } from '../../lib/xlsx';
 import { STAGE_NAME, STAGE_STATUS, STAGES, type MoveAction, type StagePoint } from '../../program/constants';
 import { fieldText, namesOf } from '../../program/form';
-import { loadProgram, type Program, type ProgramDocument } from '../../program/masters';
-import { aadhaarMasked, formOf, type Application } from './common';
+import { loadProgram, type Program, type ProgramDocument, type ProgramField } from '../../program/masters';
+import { aadhaarForExport, formOf, type Application } from './common';
+import { checkPdfSize, isContactField, studentFilterLine, tableOf, type PdfLayout } from './export-common';
 import { statusName } from './follow-ups.service';
 import { allStudents, type ScopedListQuery, type StudentRow } from './students.repository';
 import type { StudentListQuery } from './students.schemas';
 
 /*
  * The student list as an Excel workbook (GET /manage/applicants/export.xlsx): every student the list shows over all its pages
- * with the same search, filters and order, each once; never the Trash. Four sheets:
+ * with the same search, filters and order, each once (the Trash has its own: GET /manage/applicants/trash/export.xlsx). Four
+ * sheets:
  *  - Applicants: one row per student: the registration fields (Masters → Form fields: every active field, and a switched-off one
  *    an exported student answered, under its current label and in its order, read as the student's page shows them, the
- *    Aadhaar number masked), then how far the form got and where its approval is, and the latest follow-up.
+ *    Aadhaar number in full, as every export has it; mobile numbers and e-mails only with "Students: Export"), then how far the
+ *    form got and where its approval is, and the latest follow-up.
  *  - Documents: per student, every document asked for now (Masters → Documents) and any other one the student uploaded: whether
  *    it is uploaded, whether the Auditor verified it, when and by whom. Never a file's name, address, path or content.
  *  - Verification History: every recorded check of a document (the audit log), approval, rejection and return to the candidate
@@ -28,6 +32,7 @@ import type { StudentListQuery } from './students.schemas';
  * The change of a student's batch (batch transfers) is an ADMIN's to see only: a VIEWER's export leaves its date out.
  * Values are what is saved; a missing one is "-". Every cell is text: leading zeros, 0, Marathi stay as they are, and nothing
  * is read as a formula. Nothing is written: the whole export is one read-only snapshot.
+ * The same students as a PDF (GET /manage/applicants/export.pdf): a list of the main columns, or details, a block per student.
  */
 
 const MISSING = '-';
@@ -122,8 +127,8 @@ const groupBy = <T>(list: T[], key: (x: T) => string) => {
 };
 
 /* Everything the workbook shows, read in one snapshot: a query per kind of record, never one per student. */
-async function snapshot(db: Db, q: ScopedListQuery, admin: boolean) {
-  const students = await allStudents(q, db);
+async function snapshot(db: Db, q: ScopedListQuery, admin: boolean, trash: boolean) {
+  const students = await allStudents(q, db, trash);
   const accounts = students.map((s) => s.id);
   const forms = await rows<FormRow>(
     `SELECT p.id, a.id AS account_id, p.status, p.data, p.aadhaar_enc, p.aadhaar_last4, p.basic_completed_at, p.main_completed_at,
@@ -279,9 +284,13 @@ const sheet = (name: string, header: string[], body: string[][]): Sheet => {
   return { name, rows: all, widths: widthsOf(all), header: true };
 };
 
-function workbook(data: Snapshot, admin: boolean): Sheet[] {
+/*
+ * Each student's answers as their page shows them, by field key (the Aadhaar number in full, as every export has it); the
+ * account's name, e-mail and mobile when the form has none. The fields: every active one, and a switched-off one some exported
+ * student answered, in the form's order; mobile numbers and e-mails only with `contact` (students.export).
+ */
+function answersOf(data: Snapshot, contact: boolean): { texts: Map<string, string>[]; fields: ProgramField[] } {
   const { program } = data;
-  /* Each student's answers as their page shows them, by field key; the account's name, e-mail and mobile when the form has none. */
   const texts = data.students.map((s) => {
     const p = data.forms.get(s.id);
     const form = formOf(p?.id ? p : null, program);
@@ -293,33 +302,43 @@ function workbook(data: Snapshot, admin: boolean): Sheet[] {
       centre: data.centres.get((form.centre_id ?? '').toLowerCase()) ?? null,
       district: data.districts.get((form.district_id ?? '').toLowerCase()) ?? null,
     });
-    const masked = aadhaarMasked(p?.id ? p : null);
+    const aadhaar = aadhaarForExport(p?.id ? p : null);
     return new Map(
       program.fields.map((f) => {
-        const v = fieldText(program, f, form, names, masked).trim();
+        const v = fieldText(program, f, form, names, aadhaar).trim();
         return [f.key, f.type === 'DATE' ? formDay(v) : v];
       }),
     );
   });
-  /* Every active field, and a switched-off one some exported student answered; in the form's order. */
-  const fields = program.fields.filter((f) => (f.isActive && !f.isDeleted) || texts.some((t) => t.get(f.key)));
+  const fields = program.fields.filter(
+    (f) => ((f.isActive && !f.isDeleted) || texts.some((t) => t.get(f.key))) && (contact || !isContactField(f)),
+  );
+  return { texts, fields };
+}
 
+/* Where a student's batch, final approval and latest follow-up stand, as the workbook and the PDF details tell them. */
+function progressOf(data: Snapshot, s: StudentRow, admin: boolean) {
+  const p = data.forms.get(s.id);
+  const app = p?.id ?? null;
+  const events = (app && data.events.get(app)) || [];
+  const final = s.approval_stage === 'APPROVED' ? [...events].reverse().find((e) => e.to_stage === 'APPROVED') : undefined;
+  /* Put into the batch it is in: by Change Batch (an ADMIN's to see), else when it was put into a batch. */
+  const putIn = [...events].reverse().find((e) => e.from_stage === 'BATCH')?.created_at ?? null;
+  const moved = (app && data.transfers.get(app)) || null;
+  const assigned = !s.batch_id ? null : moved && (!putIn || moved > putIn) ? (admin ? moved : null) : putIn;
+  const fus = data.followUps.get(s.id) ?? [];
+  return { p, app, events, final, assigned, fus, last: fus.at(-1) };
+}
+
+function workbook(data: Snapshot, admin: boolean, { texts, fields }: ReturnType<typeof answersOf>): Sheet[] {
+  const { program } = data;
   const applicants: string[][] = [];
   const documents: string[][] = [];
   const history: string[][] = [];
   const followUps: string[][] = [];
   data.students.forEach((s, i) => {
-    const p = data.forms.get(s.id);
-    const app = p?.id ?? null;
+    const { p, app, events, final, assigned, fus, last } = progressOf(data, s, admin);
     const who = [text(s.registration_code), text(s.full_name)];
-    const events = (app && data.events.get(app)) || [];
-    const final = s.approval_stage === 'APPROVED' ? [...events].reverse().find((e) => e.to_stage === 'APPROVED') : undefined;
-    /* Put into the batch it is in: by Change Batch (an ADMIN's to see), else when it was put into a batch. */
-    const putIn = [...events].reverse().find((e) => e.from_stage === 'BATCH')?.created_at ?? null;
-    const moved = (app && data.transfers.get(app)) || null;
-    const assigned = !s.batch_id ? null : moved && (!putIn || moved > putIn) ? (admin ? moved : null) : putIn;
-    const fus = data.followUps.get(s.id) ?? [];
-    const last = fus.at(-1);
 
     applicants.push([
       String(i + 1),
@@ -518,21 +537,148 @@ function workbook(data: Snapshot, admin: boolean): Sheet[] {
   ];
 }
 
+/* ------------------------------------------------------------------------------------------------------------------- pdf */
+
+/* The PDF list: a row per student, the main columns (all of them are in the workbook). */
+function listRows(data: Snapshot, { texts, fields }: ReturnType<typeof answersOf>, contact: boolean) {
+  const has = (key: string) => fields.some((f) => f.key === key);
+  const aadhaar = has('aadhaar_number');
+  const educational = has('educational_status');
+  const header = [
+    { label: '#', weight: 3 },
+    'Registration ID',
+    'Name',
+    ...(contact ? ['Mobile'] : []),
+    ...(aadhaar ? ['Aadhaar'] : []),
+    'District',
+    'Centre',
+    'Technology',
+    ...(educational ? ['Educational Status'] : []),
+    'Stage',
+    'Approval stage',
+    'Follow-up',
+  ];
+  const body = data.students.map((s, i) => [
+    String(i + 1),
+    text(s.registration_code),
+    text(s.full_name),
+    ...(contact ? [text(texts[i]!.get('mobile_number') || s.mobile)] : []),
+    ...(aadhaar ? [text(texts[i]!.get('aadhaar_number'))] : []),
+    text(s.district ?? texts[i]!.get('district_id')),
+    text(s.centre),
+    text(s.technology_name ?? texts[i]!.get('technology')),
+    ...(educational ? [text(texts[i]!.get('educational_status'))] : []),
+    STAGES[s.stage],
+    approvalPlace(s),
+    text(s.follow_up_label ?? s.follow_up_status),
+  ]);
+  return tableOf(header, body);
+}
+
+/* The PDF details: a block per student with every field of the form, where it stands, and its documents. */
+function detailRecords(data: Snapshot, admin: boolean, { texts, fields }: ReturnType<typeof answersOf>): PdfRecord[] {
+  const { program } = data;
+  return data.students.map((s, i) => {
+    const { p, app, final, assigned, fus, last } = progressOf(data, s, admin);
+    const files = new Map(((app && data.files.get(app)) || []).map((f) => [f.document_code, f]));
+    const checks = new Map(((app && data.checks.get(app)) || []).map((c) => [c.document_code, c]));
+    return {
+      heading: text(s.full_name),
+      sub: `Registration ID: ${text(s.registration_code)}`,
+      sections: [
+        { title: 'Registration form', fields: fields.map((f): [string, string] => [f.labelEn, text(texts[i]!.get(f.key))]) },
+        {
+          title: 'Where the form is',
+          fields: [
+            ['Account created', dateTime(s.created_at)],
+            ['Form submitted', s.status === 'SUBMITTED' ? dateTime(s.submitted_at) : 'Not submitted'],
+            ['Stage', STAGES[s.stage]],
+            ['Stage of application', approvalPlace(s)],
+            ['Approved by Auditor', s.approved_at ? `${text(s.approved_by_name)}, ${dateTime(s.approved_at)}` : MISSING],
+            ['Documents verified', `${s.verified ?? 0} of ${s.uploaded ?? 0} uploaded`],
+            ['All documents verified', p?.documents_verified_at ? `Yes, ${text(p.documents_verified_by)}, ${dateTime(p.documents_verified_at)}` : 'No'],
+            ['Final verification', final ? `Verified, ${byWithRole(final.by, final.role)}, ${dateTime(final.created_at)}` : 'Not verified'],
+            ['Batch', s.batch_name ? `${s.batch_name}${s.batch_district ? ` (${s.batch_district})` : ''}` : MISSING],
+            ['Batch assignment date', dateTime(assigned)],
+            ['Follow-up', text(s.follow_up_label ?? s.follow_up_status)],
+            ['Last follow-up', last ? `${dateTime(last.created_at)}, ${text(last.by)}` : MISSING],
+            ['Last follow-up notes', text(last?.note)],
+            ['Total follow-ups', String(fus.length)],
+            ['Last activity', dateTime(s.last_activity_at)],
+          ],
+        },
+        {
+          title: 'Documents',
+          fields: documentsOf(program, new Set(files.keys())).map((d): [string, string] => {
+            const file = files.get(d.code);
+            const check = file ? checks.get(d.code) : undefined;
+            const state = !file ? 'Not uploaded' : check ? `Uploaded, verified by ${text(check.by)} on ${dateTime(check.verified_at)}` : 'Uploaded, not verified';
+            return [d.nameEn, state];
+          }),
+        },
+      ],
+    };
+  });
+}
+
+/* ------------------------------------------------------------------------------------------------------------- exports */
+
 export const TOO_MANY_ROWS = 'There are more rows than one Excel sheet can hold. Narrow the filters and export again.';
 
-/* The workbook of the list as `user` may see it, with its file name (IPP_All_Applicants_YYYY-MM-DD.xlsx, the day here). */
-export async function applicantsExport(q: StudentListQuery, user: PanelUser): Promise<{ fileName: string; data: Buffer }> {
+/*
+ * The list (or with trash, the Trash) as `user` may see it, read in one snapshot. contact: mobile numbers and e-mails, only for
+ * those with "Students: Export" (the Trash is also exported by those who may only delete and restore).
+ */
+async function load(q: StudentListQuery, user: PanelUser, trash: boolean) {
   /* Batch changes and history clears: only for those who may make them. */
   const admin = can(user, 'batch_changes.manage');
+  const contact = can(user, 'students.export');
   /* The final approval only for those who see it (program/final-view.ts): else as still with the last officer. */
   const as = await finalShownAs(user);
-  const data = await transaction(async (db) => {
+  const { data, filters } = await transaction(async (db) => {
     /* One snapshot of every record; refused by the database if anything were written. */
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
     const final = as === 'APPROVED' ? q.final : undefined;
-    return shownSnapshot(await snapshot(db, { ...q, final, centres: user.centres, finalAs: as }, admin), as);
+    const data = shownSnapshot(await snapshot(db, { ...q, final, centres: user.centres, finalAs: as }, admin, trash), as);
+    return { data, filters: await studentFilterLine({ ...q, final }, db) };
   });
-  const sheets = workbook(data, admin);
+  return { data, admin, contact, filters, answers: answersOf(data, contact) };
+}
+
+const baseName = (trash: boolean) => (trash ? 'IPP_Trash' : 'IPP_All_Applicants');
+
+/* The workbook of the list as `user` may see it, with its file name (IPP_All_Applicants_YYYY-MM-DD.xlsx, the day here). */
+export async function applicantsExport(
+  q: StudentListQuery,
+  user: PanelUser,
+  { trash = false }: { trash?: boolean } = {},
+): Promise<{ fileName: string; data: Buffer }> {
+  const { data, admin, answers } = await load(q, user, trash);
+  const sheets = workbook(data, admin, answers);
   if (sheets.some((s) => s.rows.length > SHEET_MAX_ROWS)) throw AppError.conflict(TOO_MANY_ROWS, 'EXPORT_TOO_LARGE');
-  return { fileName: `IPP_All_Applicants_${today()}.xlsx`, data: await xlsxBook(sheets) };
+  return { fileName: `${baseName(trash)}_${today()}.xlsx`, data: await xlsxBook(sheets) };
+}
+
+/* The same students as a PDF: a list (the main columns) or details (a block per student, every field). */
+export async function applicantsPdf(
+  q: StudentListQuery,
+  user: PanelUser,
+  layout: PdfLayout,
+  { trash = false }: { trash?: boolean } = {},
+): Promise<{ fileName: string; data: Buffer }> {
+  const { data, admin, contact, filters, answers } = await load(q, user, trash);
+  checkPdfSize(data.students.length, layout);
+  const title = trash ? 'Student tracking: Trash' : 'Student tracking';
+  if (layout === 'details') {
+    const records = detailRecords(data, admin, answers);
+    return { fileName: `${baseName(trash)}_Details_${today()}.pdf`, data: await detailsPdf({ title: `${title} (details)`, lines: [filters], records }) };
+  }
+  const table = listRows(data, answers, contact);
+  return { fileName: `${baseName(trash)}_${today()}.pdf`, data: await listPdf({ title, lines: [filters], tables: [table] }) };
+}
+
+/* For tests: the rows of the PDF list and the records of the PDF details, as they would be drawn. */
+export async function applicantsPdfModel(q: StudentListQuery, user: PanelUser, { trash = false }: { trash?: boolean } = {}) {
+  const { data, admin, contact, filters, answers } = await load(q, user, trash);
+  return { filters, list: listRows(data, answers, contact), details: detailRecords(data, admin, answers) };
 }

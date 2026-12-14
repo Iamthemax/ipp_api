@@ -1,10 +1,15 @@
+import { Readable } from 'node:stream';
 import { Api } from '../../http/api';
 import { panelOf } from '../../http/auth';
 import { ok } from '../../http/respond';
+import { PDF_MIME } from '../../lib/pdf';
+import { XLSX_MIME } from '../../lib/xlsx';
 import { finalShownAs, shownBatch } from '../../program/final-view';
 import { dissolveBatchBody, removalListQuery, removalsSettingBody, removeMembersBody } from './batch-removals.schemas';
 import { dissolveBatch, removalRecords, removalsState, removeMembers, setRemovalsVisible } from './batch-removals.service';
 import { batchParams } from './batches.schemas';
+import { disposition, send } from './files.service';
+import { removalsExcel, removalsPdf } from './list-exports.service';
 
 /* Remove from batch, Dissolve batch and their records (batch-removals.service). */
 export const batchRemovalsApi = new Api('Panel: batch removals');
@@ -54,6 +59,36 @@ api.get(
   async ({ res, query }) => {
     const { items, meta } = await removalRecords(query, panelOf(res));
     ok(res, items, undefined, meta);
+  },
+);
+
+api.get(
+  '/manage/batch-removals/export.xlsx',
+  {
+    auth: 'panel', can: 'batches.remove',
+    summary:
+      'Every record of the Batch removals list as searched, as an Excel workbook (IPP_Batch_Removals_YYYY-MM-DD.xlsx; 403 RECORDS_OFF while switched off)',
+    file: XLSX_MIME,
+    query: removalListQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await removalsExcel(query, panelOf(res));
+    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  '/manage/batch-removals/export.pdf',
+  {
+    auth: 'panel', can: 'batches.remove',
+    summary:
+      'Every record of the Batch removals list as searched, as a PDF list (IPP_Batch_Removals_YYYY-MM-DD.pdf; 403 RECORDS_OFF while switched off)',
+    file: PDF_MIME,
+    query: removalListQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await removalsPdf(query, panelOf(res));
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
   },
 );
 

@@ -208,7 +208,7 @@ describe('GET /manage/batches/:id/export.xlsx', () => {
     expect(fieldColumns).toEqual(listed.map((f) => f.label).filter((l) => fieldColumns.includes(l)));
   });
 
-  it('keeps values as they are: 0, No, leading zeros, Marathi; a missing one is "-"; the Aadhaar number masked', async () => {
+  it('keeps values as they are: 0, No, leading zeros, Marathi; a missing one is "-"; the Aadhaar number in full', async () => {
     const batch = await makeBatch({ centre, by: admin });
     await addField('x_roll_number', 'Roll Number');
     await addField('x_backlogs', 'Backlogs', { type: 'NUMBER' });
@@ -233,8 +233,8 @@ describe('GET /manage/batches/:id/export.xlsx', () => {
     /* Names of choices, not their stored ids. */
     expect(row['Center Name']).toBe('Nashik Center');
     expect(book.xml).not.toContain(centre);
-    expect(row['Aadhaar Number']).toContain(a.aadhaar.slice(-4));
-    expect(book.xml).not.toContain(a.aadhaar);
+    expect(row['Aadhaar Number']).toBe(a.aadhaar);
+    expect(book.xml).not.toContain(`XXXX-XXXX-${a.aadhaar.slice(-4)}`);
   });
 
   it('says Yes or No for each document by its upload record, never its file', async () => {

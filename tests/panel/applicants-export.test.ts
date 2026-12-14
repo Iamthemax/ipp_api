@@ -469,7 +469,7 @@ describe('Export to Excel of the student list (GET /manage/applicants/export.xls
     expect(row(book, w.draft.student)).toMatchObject({ 'Follow-up Status': '-', 'Last Follow-up Date': '-', 'Total Follow-ups': '0' });
   });
 
-  it('keeps text as it is: Marathi, leading zeros, 0 and formula-like text; the Aadhaar number masked', async () => {
+  it('keeps text as it is: Marathi, leading zeros, 0 and formula-like text; the Aadhaar number in full', async () => {
     const s = await makeApplication('SUBMITTED', {
       centre,
       account: { first_name: 'सुनीता', last_name: 'जाधव' },
@@ -485,9 +485,9 @@ describe('Export to Excel of the student list (GET /manage/applicants/export.xls
     });
     expect(Object.values(r)).toContain('+cmd|calc');
     expect(Object.values(r)).toContain('@SUM(A1)');
-    /* Never the whole Aadhaar number; masked as the student's page shows it. */
-    expect(book.xml).not.toContain(s.aadhaar);
-    expect(Object.values(r)).toContain(`XXXX-XXXX-${s.aadhaar.slice(-4)}`);
+    /* The whole Aadhaar number, as every export has it (the screens keep it masked). */
+    expect(Object.values(r)).toContain(s.aadhaar);
+    expect(book.xml).not.toContain(`XXXX-XXXX-${s.aadhaar.slice(-4)}`);
   });
 
   it('leaves out the Trash, and the date of a Change Batch for a VIEWER (batch transfers are an ADMIN’s to see)', async () => {

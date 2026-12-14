@@ -3,12 +3,14 @@ import { Api } from '../../http/api';
 import { panelOf } from '../../http/auth';
 import { AppError } from '../../http/errors';
 import { ok } from '../../http/respond';
+import { PDF_MIME } from '../../lib/pdf';
 import { XLSX_MIME } from '../../lib/xlsx';
 import type { Permission } from '../../program/permissions';
 import { disposition, send } from '../panel/files.service';
 import { notBySuper } from '../panel/common';
 import { isOfficer } from './officer.access';
 import {
+  applicationsPdfQuery,
   approveBody,
   approveManyBody,
   chainBody,
@@ -22,7 +24,7 @@ import {
   rejectBody,
   userParams,
 } from './officer.schemas';
-import { applicationsExport, batchesExport } from './officer.export';
+import { applicationsExport, applicationsPdf, batchesExport, batchesPdf, centresExport, centresPdf } from './officer.export';
 import * as officer from './officer.service';
 import { markRead, notifications, notificationsQuery, readBody } from './notifications.service';
 
@@ -59,6 +61,37 @@ api.get(
 );
 
 api.get(
+  `${BASE}/dashboard/export.xlsx`,
+  {
+    auth: 'panel',
+    can: VIEW,
+    summary:
+      "The dashboard's \"By centre\" as an Excel workbook (IPP_Officer_By_Centre_YYYY-MM-DD.xlsx): each centre's applications, enrolled and batches, of the same scope as the dashboard (centreCode; a Divisional Officer's districts)",
+    file: XLSX_MIME,
+    query: dashboardQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await centresExport(officerOnly(res), query);
+    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  `${BASE}/dashboard/export.pdf`,
+  {
+    auth: 'panel',
+    can: VIEW,
+    summary: "The dashboard's \"By centre\" as a PDF table (IPP_Officer_By_Centre_YYYY-MM-DD.pdf), of the same scope as the dashboard",
+    file: PDF_MIME,
+    query: dashboardQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await centresPdf(officerOnly(res), query);
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
   `${BASE}/applications`,
   { auth: 'panel', can: VIEW, summary: 'The forms the user sees, by list (view)', returns: 'ApplicationRow[] with meta', query: listApplicationsQuery },
   async ({ res, query }) => {
@@ -73,13 +106,30 @@ api.get(
     auth: 'panel',
     can: VIEW,
     summary:
-      'The Applications list as an Excel workbook (IPP_Officer_Applications_YYYY-MM-DD.xlsx): every form the list shows over all its pages, with the same view, filters, search and order (page and limit are not used); only the columns the list shows (no mobile number or e-mail), who decided by role alone for an officer. 409 EXPORT_TOO_LARGE when the rows would pass what Excel holds',
+      'The Applications list as an Excel workbook (IPP_Officer_Applications_YYYY-MM-DD.xlsx): every form the list shows over all its pages, with the same view, filters, search and order (page and limit are not used); the columns the list shows, then each form\'s answers (the Aadhaar number in full; mobile numbers and e-mails only with students.export) and Yes / No for each document; who decided by role alone for an officer. 409 EXPORT_TOO_LARGE when the rows would pass what Excel holds',
     file: XLSX_MIME,
     query: listApplicationsQuery,
   },
   async ({ res, query }) => {
     const { fileName, data } = await applicationsExport(officerOnly(res), query);
     await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  `${BASE}/applications/export.pdf`,
+  {
+    auth: 'panel',
+    can: VIEW,
+    summary:
+      'The Applications list as a PDF, the same rows as its Excel: layout=list (the default) a table of the main columns, layout=details a block per application with every answer, where it is and its documents. 409 EXPORT_TOO_LARGE past 10,000 rows (3,000 for details)',
+    file: PDF_MIME,
+    query: applicationsPdfQuery,
+  },
+  async ({ res, query }) => {
+    const { layout, ...list } = query;
+    const { fileName, data } = await applicationsPdf(officerOnly(res), list, layout);
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
   },
 );
 
@@ -147,6 +197,22 @@ api.get(
   async ({ res, query }) => {
     const { fileName, data } = await batchesExport(officerOnly(res), query);
     await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  `${BASE}/batches/export.pdf`,
+  {
+    auth: 'panel',
+    can: VIEW,
+    summary:
+      'The Batches list as a PDF table (IPP_Officer_Batches_YYYY-MM-DD.pdf): every batch the list shows over all its pages, with the same filters, search and order. 409 EXPORT_TOO_LARGE past 10,000 rows',
+    file: PDF_MIME,
+    query: listBatchesQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await batchesPdf(officerOnly(res), query);
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
   },
 );
 

@@ -4,7 +4,7 @@ import { APPROVAL_COLUMNS, APPROVAL_JOINS, type ApprovalRow } from '../../progra
 import { STAGES, type ApprovalFilter, type FollowUpStatus, type Stage } from '../../program/constants';
 import { DOCUMENT_COUNTS } from '../../program/document-checks';
 import { OPEN_RETURN } from '../../program/returns';
-import { FILTER_COLUMNS, FILTER_JOINS, filterSql, type FilterRow } from '../../program/filters';
+import { educationalStatusSql, FILTER_COLUMNS, FILTER_JOINS, filterSql, type EducationalStatus, type FilterRow } from '../../program/filters';
 import { centreSql, type Centres } from '../../program/scope';
 import type { FinalShownAs } from '../../program/final-view';
 import { statusName } from './follow-ups.service';
@@ -153,15 +153,16 @@ export async function findStudents(q: ScopedListQuery, trash = false): Promise<{
 }
 
 /*
- * Every student of the list (not the Trash) that the search and filters keep, each once, in the list's order: what the list
- * shows over all its pages (the Excel export of the list).
+ * Every student of the list that the search and filters keep, each once, in the list's order: what the list shows over all its
+ * pages (the Excel and PDF exports of the list). trash: the Trash's instead.
  */
-export async function allStudents(q: ScopedListQuery, db: Db = pool): Promise<StudentRow[]> {
+export async function allStudents(q: ScopedListQuery, db: Db = pool, trash = false): Promise<StudentRow[]> {
   const params: unknown[] = [];
   const where = conditions(q, params);
+  const trashCondition = trash ? 'a.manage_deleted_at IS NOT NULL' : 'a.manage_deleted_at IS NULL';
   return rows<StudentRow>(
     `WITH page AS MATERIALIZED (
-       SELECT a.id FROM ${PEOPLE} WHERE a.deleted_at IS NULL AND a.manage_deleted_at IS NULL${where}
+       SELECT a.id FROM ${PEOPLE} WHERE a.deleted_at IS NULL AND ${trashCondition}${where}
      )${rowsOf(orderOf(q))}`,
     params,
     db,
@@ -176,8 +177,8 @@ export interface SummaryRow {
   n: number;
 }
 
-/* Every student of the centres, counted by stage, follow-up status and approval together. */
-export function countStudents(centres: Centres) {
+/* Every student of the centres (of one Educational Status, when given), counted by stage, follow-up status and approval together. */
+export function countStudents(centres: Centres, educational?: EducationalStatus) {
   const params: unknown[] = [];
   return rows<SummaryRow>(
     `SELECT ${STAGE} AS stage, coalesce(fu.status, 'NONE') AS follow_up,
@@ -188,7 +189,8 @@ export function countStudents(centres: Centres) {
      FROM ${PEOPLE}
      LEFT JOIN (SELECT DISTINCT ON (account_id) account_id, status FROM follow_ups ORDER BY account_id, seq DESC) fu
        ON fu.account_id = a.id
-     WHERE a.deleted_at IS NULL AND a.manage_deleted_at IS NULL${centreSql(centres, 'a.centre_id', params)} GROUP BY 1, 2, 3`,
+     WHERE a.deleted_at IS NULL AND a.manage_deleted_at IS NULL${centreSql(centres, 'a.centre_id', params)}${educationalStatusSql(educational, params)}
+     GROUP BY 1, 2, 3`,
     params,
   );
 }

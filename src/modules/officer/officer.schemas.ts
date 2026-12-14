@@ -65,3 +65,8 @@ export const officerDistrictsBody = z.object({ districtIds: uniqueIds(OFFICER_DI
 export type ListApplicationsQuery = z.infer<typeof listApplicationsQuery>;
 export type ListBatchesQuery = z.infer<typeof listBatchesQuery>;
 export type DashboardQuery = z.infer<typeof dashboardQuery>;
+
+/* The Applications as a PDF: the list's query, and a table of its rows (list, the default) or a block per application (details). */
+export const applicationsPdfQuery = listApplicationsQuery.extend({
+  layout: z.preprocess(blankAsMissing, z.enum(['list', 'details'], { errorMap: () => ({ message: 'Choose the list or the details' }) }).default('list')),
+});

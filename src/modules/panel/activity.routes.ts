@@ -1,10 +1,16 @@
+import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { one, rows } from '../../db/pool';
 import { Api } from '../../http/api';
 import { panelOf, type PanelUser } from '../../http/auth';
 import { ok } from '../../http/respond';
 import { contains, listQuery, offset, pageMeta } from '../../lib/paging';
+import { PDF_MIME } from '../../lib/pdf';
 import { isDate, uuid } from '../../lib/text';
+import { XLSX_MIME } from '../../lib/xlsx';
+import { disposition, send } from './files.service';
+import { overviewExcel, overviewPdf } from './list-exports.service';
+import { overviewFigures } from './overview.service';
 
 /*
  * The activity log (audit_logs) of the panel users, and the Super Admin's overview. A user of some centres sees what the
@@ -86,40 +92,33 @@ api.get(
       '{ centres: { total, active, inactive }, users: { total, active, inactive }, roles: { total, active }, users_by_role: { id, name, count }[], students_by_centre: { id, name, code, count }[], recent_activity }',
   },
   async ({ res }) => {
-    const [centres, users, roles, byRole, byCentre, recent] = await Promise.all([
-      one<{ total: number; active: number; inactive: number }>(
-        `SELECT count(*)::int AS total, count(*) FILTER (WHERE is_active)::int AS active,
-                count(*) FILTER (WHERE NOT is_active)::int AS inactive
-         FROM centres WHERE deleted_at IS NULL`,
-      ),
-      one<{ total: number; active: number; inactive: number }>(
-        `SELECT count(*)::int AS total, count(*) FILTER (WHERE is_active)::int AS active,
-                count(*) FILTER (WHERE NOT is_active)::int AS inactive
-         FROM panel_users WHERE deleted_at IS NULL`,
-      ),
-      one<{ total: number; active: number }>(
-        `SELECT count(*)::int AS total, count(*) FILTER (WHERE is_active)::int AS active FROM roles WHERE deleted_at IS NULL`,
-      ),
-      rows<{ id: string; name: string; count: number }>(
-        `SELECT r.id, r.name, count(u.id)::int AS count FROM roles r
-         LEFT JOIN panel_users u ON u.role_id = r.id AND u.deleted_at IS NULL
-         WHERE r.deleted_at IS NULL GROUP BY r.id ORDER BY r.is_super DESC, lower(r.name)`,
-      ),
-      rows<{ id: string | null; name: string | null; code: string | null; count: number }>(
-        `SELECT c.id, c.name, c.code, count(*)::int AS count
-         FROM student_accounts a LEFT JOIN centres c ON c.id = a.centre_id
-         WHERE a.deleted_at IS NULL AND a.manage_deleted_at IS NULL
-         GROUP BY c.id ORDER BY c.id IS NULL, count(*) DESC, lower(c.name)`,
-      ),
-      activity({ page: 1, limit: 10, sortOrder: 'DESC' }, panelOf(res)),
-    ]);
-    ok(res, {
-      centres,
-      users,
-      roles,
-      users_by_role: byRole,
-      students_by_centre: byCentre,
-      recent_activity: recent.items,
-    });
+    const [figures, recent] = await Promise.all([overviewFigures(), activity({ page: 1, limit: 10, sortOrder: 'DESC' }, panelOf(res))]);
+    ok(res, { ...figures, recent_activity: recent.items });
+  },
+);
+
+api.get(
+  '/manage/overview/export.xlsx',
+  {
+    auth: 'super',
+    summary: "The Super Admin's overview as an Excel workbook (IPP_Overview_YYYY-MM-DD.xlsx): totals, users by role, students by centre",
+    file: XLSX_MIME,
+  },
+  async ({ res }) => {
+    const { fileName, data } = await overviewExcel();
+    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  '/manage/overview/export.pdf',
+  {
+    auth: 'super',
+    summary: "The Super Admin's overview as a PDF (IPP_Overview_YYYY-MM-DD.pdf): totals, users by role, students by centre",
+    file: PDF_MIME,
+  },
+  async ({ res }) => {
+    const { fileName, data } = await overviewPdf();
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
   },
 );
