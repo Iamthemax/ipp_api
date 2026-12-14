@@ -148,7 +148,7 @@ describe('starting a batch', () => {
     res = await start(b);
     expect([res.status, res.body.message]).toEqual([
       409,
-      'A batch starts once every student of it is final approved: 1 of 2 are now. 1 student is back with the Auditor: send them to the officers again, or remove them from the batch.',
+      'A batch starts once every student of it is final approved: 1 of 2 are now. 1 student is back with the Auditor, who sends them to the officers again or removes them from the batch.',
     ]);
     /* Removed by the Centre Auditor: the one left starts, 1 of 3. */
     const auditor = await makePanelUser('CENTRE');

@@ -290,6 +290,17 @@ describe('panel users', () => {
       'body.permissions.0.permission',
     ]);
     expect((await add({ centre_ids: [], all_centres: true })).status).toBe(201);
+    /* A retired permission is dropped (as for roles), not refused. */
+    const old = await add({
+      username: 'old.keys',
+      email: 'old.keys@example.test',
+      mobile: '9876543211',
+      permissions: [
+        { permission: 'approval.return', allowed: true },
+        { permission: 'students.edit', allowed: true },
+      ],
+    });
+    expect([old.status, old.body.data.permissions]).toEqual([201, [{ permission: 'students.edit', allowed: true }]]);
   });
 
   it('refuses an email or username in use, also of an inactive user, and by two at once; a deleted one is free again', async () => {

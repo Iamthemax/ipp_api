@@ -87,7 +87,8 @@ function notReady(b: BatchRow, p: BatchProgress): string | null {
   return (
     `A batch starts once every student of it is final approved: ${p.stages.APPROVED} of ${p.students} are now.` +
     (back
-      ? ` ${people(back)} ${back === 1 ? 'is' : 'are'} back with the Auditor: send them to the officers again, or remove them from the batch.`
+      ? /* Read by everyone who opens the batch, the Super Admin and officers too: it says what the Auditor does. */
+        ` ${people(back)} ${back === 1 ? 'is' : 'are'} back with the Auditor, who sends them to the officers again or removes them from the batch.`
       : '')
   );
 }
@@ -288,7 +289,8 @@ export async function createBatch(req: Request, user: PanelUser, body: CreateBat
   return made;
 }
 
-export const DETAILS_LOCKED = 'An officer has approved students of this batch: its details can no longer be changed. It can still be started.';
+/* Said of started batches too (all their students are approved), so it does not say the batch can still be started. */
+export const DETAILS_LOCKED = 'An officer has approved students of this batch: its details can no longer be changed.';
 
 /*
  * Approved by an officer: a student of the batch an officer has approved (a decision in its history) and that was not sent back

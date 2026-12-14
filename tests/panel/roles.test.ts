@@ -111,6 +111,29 @@ describe('roles', () => {
     expect((await get(`/manage/roles/not-an-id`, admin.token)).status).toBe(404);
   });
 
+  it('saves a role that still has a retired permission stored (as on live): the panel sends it back, and it is dropped', async () => {
+    const id = (await add()).body.data.id as string;
+    await pool.query(`INSERT INTO role_permissions (role_id, permission) VALUES ($1, 'approval.return')`, [id]);
+    /* What an older Roles page sends: the role's stored list, with one more ticked. */
+    const saved = await patch(`/manage/roles/${id}`, admin.token, {
+      permissions: ['approval.return', 'documents.verify', 'students.view', 'batches.view'],
+    });
+    expect([saved.status, saved.body.message]).toEqual([200, 'Role saved']);
+    expect(saved.body.data.permissions).toEqual(['batches.view', 'documents.verify', 'students.view']);
+    const stored = await pool.query<{ permission: string }>(
+      `SELECT permission FROM role_permissions WHERE role_id = $1 ORDER BY permission`,
+      [id],
+    );
+    expect(stored.rows.map((r) => r.permission)).toEqual(['batches.view', 'documents.verify', 'students.view']);
+    /* A new role may name it too; any other unknown key is still refused. */
+    expect((await add({ name: 'Old list', permissions: ['approval.return', 'students.view'] })).body.data.permissions).toEqual([
+      'students.view',
+    ]);
+    expect(detailsOf(await patch(`/manage/roles/${id}`, admin.token, { permissions: ['approval.return', 'students.fly'] }))).toEqual([
+      { field: 'body.permissions.1', message: 'Unknown permission' },
+    ]);
+  });
+
   it("never changes or deletes the Super Admin's role", async () => {
     for (const res of [
       await patch(`/manage/roles/${superRole}`, admin.token, { name: 'Boss' }),

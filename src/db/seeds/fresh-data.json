@@ -2629,7 +2629,7 @@
     },
     {
       "role_id": "f90400da-9f31-4c9a-9b82-9b68c4c54d7d",
-      "permission": "approval.return"
+      "permission": "batches.run"
     },
     {
       "role_id": "f90400da-9f31-4c9a-9b82-9b68c4c54d7d",
