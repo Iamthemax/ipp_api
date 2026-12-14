@@ -78,6 +78,11 @@ export const PERMISSION_MODULES = [
       { key: 'size', label: 'Set the batch size' },
       { key: 'run', label: 'Start and end' },
       { key: 'export', label: 'Export' },
+      /*
+       * Take students sent back to the Auditor out of a batch that has not started, or dissolve the whole batch, with a reason
+       * (batch-removals.service). Never the Super Admin, whatever their permissions.
+       */
+      { key: 'remove', label: 'Remove students and dissolve' },
     ],
   },
   {

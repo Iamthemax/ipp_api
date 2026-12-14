@@ -197,47 +197,43 @@ describe('POST /manage/batches', () => {
     expect(oneDate.body.data).toMatchObject({ code: 'IPP-B-0003', start_date: null, end_date: '2026-08-31' });
   });
 
-  it('takes at most the size that is set now, keeps it, and may be made with fewer', async () => {
+  it('has exactly the size that is set now, never fewer nor more, and keeps it', async () => {
     const s = [await waiting(), await waiting(), await waiting(), await waiting()];
-    /* Never saved: 30. Fewer: made, with free places, and it cannot start until it is complete. */
-    const short = await create(idsOf([s[0]!]));
-    expect(short.status).toBe(201);
-    expect(short.body.data).toMatchObject({ size: 30, students: 1, capacity: { size: 30, students: 1, remaining: 29, complete: false } });
-    /* The audit row tells how many students were put in, apart from how many it can hold. */
-    expect((await audits('edp.batch.create')).find((e) => e.resource_id === short.body.data.id)).toMatchObject({
-      details: { students: 1, size: 30 },
-    });
-    expect(short.body.data.run).toMatchObject({
-      ready: false,
-      ready_reason: 'This batch contains 1 out of 30 candidates. Please add 29 more candidates to complete this batch.',
-    });
+    /* Never saved: 30. Fewer is refused: a batch is made complete, and nothing is made. */
+    const before = await batches();
+    expect(detailsOf(await create(idsOf([s[0]!])))).toEqual([
+      { field: 'body.ids', message: 'A batch of Nashik Center must have exactly 30 students (Settings → Batch size); 1 selected.' },
+    ]);
+    expect(await batches()).toBe(before);
+    expect((await applicationRow(s[0]!.student.id))!.approval_stage).toBe('BATCH');
     await setBatchSize(2);
     expect(detailsOf(await create(idsOf(s.slice(1))))).toEqual([
-      { field: 'body.ids', message: 'A batch of Nashik Center can have at most 2 students (Settings → Batch size); 3 selected.' },
+      { field: 'body.ids', message: 'A batch of Nashik Center must have exactly 2 students (Settings → Batch size); 3 selected.' },
     ]);
     const made = await create(idsOf(s.slice(1, 3)));
     expect(made.status).toBe(201);
     expect(made.body.data.capacity).toEqual({ size: 2, students: 2, remaining: 0, complete: true });
+    /* The audit row tells how many students were put in, apart from how many it can hold. */
+    expect((await audits('edp.batch.create')).find((e) => e.resource_id === made.body.data.id)).toMatchObject({
+      details: { students: 2, size: 2 },
+    });
     await setBatchSize(1);
     expect((await get(`/manage/batches/${made.body.data.id}`, admin.token)).body.data.size).toBe(2);
-    expect((await get(`/manage/batches/${short.body.data.id}`, admin.token)).body.data.capacity).toEqual({
-      size: 30,
-      students: 1,
-      remaining: 29,
-      complete: false,
-    });
     expect(detailsOf(await create(idsOf([s[3]!, await waiting()])))).toEqual([
-      { field: 'body.ids', message: 'A batch of Nashik Center can have at most 1 student (Settings → Batch size); 2 selected.' },
+      { field: 'body.ids', message: 'A batch of Nashik Center must have exactly 1 student (Settings → Batch size); 2 selected.' },
     ]);
     expect((await create(idsOf([s[3]!]))).body.data.size).toBe(1);
   });
 
-  it('made with fewer: Add Candidates fills it, and only then can it start', async () => {
-    await setBatchSize(3);
-    const [a, b, c] = [await waiting(), await waiting(), await waiting()] as const;
-    const made = (await create(idsOf([a]))).body.data;
-    expect(made.capacity).toEqual({ size: 3, students: 1, remaining: 2, complete: false });
-    const added = await post(`/manage/batches/${made.id}/members`, admin.token, { ids: idsOf([b, c]) });
+  it('a batch with free places (made with fewer before this rule, or one moved out): Add Candidates fills it, and only then can it start', async () => {
+    const id = await makeBatch({ centre, by: admin, size: 3 });
+    await makeApplication('DIVISION', { centre, by: admin, batch: id });
+    const [b, c] = [await waiting(), await waiting()] as const;
+    const free = (await get(`/manage/batches/${id}`, admin.token)).body.data;
+    expect(free.capacity).toEqual({ size: 3, students: 1, remaining: 2, complete: false });
+    /* Its size does not count at the start: the one in it is not final approved yet. */
+    expect(free.run.ready_reason).toBe('A batch starts once every student of it is final approved: 0 of 1 are now.');
+    const added = await post(`/manage/batches/${id}/members`, admin.token, { ids: idsOf([b, c]) });
     expect(added.status).toBe(200);
     expect(added.body.data.capacity).toEqual({ size: 3, students: 3, remaining: 0, complete: true });
     expect(added.body.data.run.ready_reason).toMatch(/^A batch starts once every student of it is final approved/);
@@ -324,6 +320,7 @@ describe('POST /manage/batches', () => {
     ]);
     /* Another centre than the students': refused. */
     const pune = await makeCentre({ district: 'PUN' });
+    await setBatchSize(1, pune);
     expect(detailsOf(await create(ids, { centre_id: pune }))).toEqual([
       { field: 'body.ids', message: '1 student of the selected are not students of this centre.' },
     ]);
@@ -444,12 +441,12 @@ describe('POST /manage/batches', () => {
     const satara = async () => waiting({ centre: sataraCentre, values: { district_id: await districtId('SAT') } });
     const nashik = [await waiting(), await waiting()];
     expect(detailsOf(await create(idsOf(nashik)))).toEqual([
-      { field: 'body.ids', message: 'A batch of Nashik Center can have at most 1 student (Settings → Batch size); 2 selected.' },
+      { field: 'body.ids', message: 'A batch of Nashik Center must have exactly 1 student (Settings → Batch size); 2 selected.' },
     ]);
     expect((await create(idsOf(nashik.slice(0, 1)))).body.data).toMatchObject({ size: 1, district: { name: 'Nashik' } });
     const four = [await pune(), await pune(), await pune(), await pune()];
     expect(detailsOf(await create(idsOf(four), { centre_id: puneCentre }))).toEqual([
-      { field: 'body.ids', message: 'A batch of Pune Center can have at most 3 students (Settings → Batch size); 4 selected.' },
+      { field: 'body.ids', message: 'A batch of Pune Center must have exactly 3 students (Settings → Batch size); 4 selected.' },
     ]);
     expect((await create(idsOf(four.slice(0, 3)), { centre_id: puneCentre })).body.data).toMatchObject({
       size: 3,
@@ -457,13 +454,15 @@ describe('POST /manage/batches', () => {
       district: { name: 'Pune' },
       centre: { id: puneCentre },
     });
-    /* A centre that never saved one: the default. */
-    expect((await create(idsOf([await satara(), await satara()]), { centre_id: sataraCentre })).body.data.size).toBe(30);
+    /* A centre that never saved one: the default, 30, which two students do not make. */
+    expect(detailsOf(await create(idsOf([await satara(), await satara()]), { centre_id: sataraCentre }))).toEqual([
+      { field: 'body.ids', message: 'A batch of Satara Center must have exactly 30 students (Settings → Batch size); 2 selected.' },
+    ]);
     /* Changed: a new batch takes the new size; a batch keeps the size it was made with. */
     await setBatchSize(2, centre);
     expect((await create(idsOf([nashik[1]!, await waiting()]))).body.data.size).toBe(2);
     const list = (await get('/manage/batches', admin.token)).body;
-    expect(list.data.map((b: { size: number }) => b.size)).toEqual([2, 30, 3, 1]);
+    expect(list.data.map((b: { size: number }) => b.size)).toEqual([2, 3, 1]);
   });
 
   it('students without a district: the district of the center, and the centre’s size', async () => {
@@ -471,16 +470,16 @@ describe('POST /manage/batches', () => {
     await pool.query(`UPDATE program_fields SET required = false WHERE key = 'district_id'`);
     const satara = await makeCentre({ name: 'Satara Center', district: 'SAT' });
     await setBatchSize(1, satara);
-    const [a, b, c] = [await waiting({ centre: satara }), await waiting({ centre: satara }), await waiting()];
-    for (const x of [a, b, c])
+    const [a, b, c, d] = [await waiting({ centre: satara }), await waiting({ centre: satara }), await waiting(), await waiting()];
+    for (const x of [a, b, c, d])
       await pool.query(`UPDATE applications SET data = data - 'district_id' WHERE id = $1`, [x.applicationId]);
     expect(detailsOf(await create(idsOf([a, b]), { centre_id: satara }))).toEqual([
-      { field: 'body.ids', message: 'A batch of Satara Center can have at most 1 student (Settings → Batch size); 2 selected.' },
+      { field: 'body.ids', message: 'A batch of Satara Center must have exactly 1 student (Settings → Batch size); 2 selected.' },
     ]);
     const made = await create(idsOf([a]), { centre_id: satara });
     expect(made.body.data).toMatchObject({ size: 1, students: 1, district: { name: 'Satara' } });
-    /* At a Nashik centre: Nashik's district and the centre's size, with a free place. */
-    expect((await create(idsOf([c]))).body.data).toMatchObject({ size: 2, students: 1, district: { name: 'Nashik' } });
+    /* At a Nashik centre: Nashik's district and the centre's size. */
+    expect((await create(idsOf([c, d]))).body.data).toMatchObject({ size: 2, students: 2, district: { name: 'Nashik' } });
   });
 
   it('has its checks in one order: center, technology, district, size, name, students, documents', async () => {
@@ -498,7 +497,7 @@ describe('POST /manage/batches', () => {
     expect(fieldsOf(await create(idsOf([pune, draft]), { ...wrong, centre_id: centre }))).toEqual(['body.technology']);
     expect(fieldsOf(await create(idsOf([pune, draft]), { name: 'Taken' }))).toEqual(['body.ids']);
     expect(detailsOf(await create(idsOf([unverified, draft, await waiting()]), { name: 'Taken' }))).toEqual([
-      { field: 'body.ids', message: 'A batch of Nashik Center can have at most 2 students (Settings → Batch size); 3 selected.' },
+      { field: 'body.ids', message: 'A batch of Nashik Center must have exactly 2 students (Settings → Batch size); 3 selected.' },
     ]);
     expect(fieldsOf(await create(idsOf([unverified, draft]), { name: 'Taken' }))).toEqual(['body.name']);
     expect(refusal(await create(idsOf([unverified, draft])))[1]).toMatch(/waiting for a batch/);

@@ -36,6 +36,27 @@ day). No row is added, changed or deleted; every existing row fits the new rules
    the check and the index of migration 0018 (the old index cannot come back while a batch has two final approval rows of
    one day from different levels: merge those first); delete the 0026 row of `schema_migrations`; start the previous API.
 
+## Migration 0027: Remove from batch, Dissolve batch
+
+`0027_batch_removals.sql` comes with the release that lets the Centre Auditor take students sent back to them out of a batch
+that has not started, or dissolve the whole batch, each with a reason; a batch then starts with the students it has once
+every one of them is final approved (the batch size counts only when the batch is made). It runs with 0026, by the same
+`npm run db:migrate:prod`, before the new API starts.
+
+What 0027 changes:
+- a new, empty table `batch_removals` (one row per student taken out: batch, student, REMOVE or DISSOLVE, reason, who,
+  when; append-only);
+- one row in `role_permissions` per role that has `batches.edit`: the new permission `batches.remove` ("Batches: Remove
+  students and dissolve"). On live that is the Centre Auditor alone (checked on the 2026-12-12 export).
+No other row is added, changed or deleted. Nothing is removed or dissolved until a Centre Auditor does it; the Super Admin
+never can (403). The records table is hidden until the Super Admin switches it on (Settings → Removed students and dissolved
+batches; `settings` key `batch_removals`); the records are kept either way.
+
+Undo, if ever needed (only before anyone used it): stop the API; `DELETE FROM role_permissions WHERE permission =
+'batches.remove';`, `DROP TABLE batch_removals;`, `DELETE FROM settings WHERE key = 'batch_removals';`; delete the 0027 row of
+`schema_migrations`; start the previous API. Once students were removed or a batch dissolved, keep the table: it is the
+record of what was done (a dissolved batch has `batches.deleted_at` set and its students `batch_id` NULL).
+
 ## Before (do these first, in this order)
 
 1. **Freeze Sarthi decisions.** Tell the officers to stop deciding in Sarthi from the agreed time.
@@ -81,8 +102,10 @@ Then, as Super Admin, open **Approvals → Officers**. "Districts without an off
    Admin). Only a centre login fills in students' forms and receives the "approved" notifications of its batches.
    - Manage → Roles → Add role, e.g. "Centre Auditor", with at least: `dashboard.view`, `students.view`,
      `students.create` (New student), `students.edit`, `documents.view`, `documents.verify`, `approval.approve`,
-     `batches.view`, `batches.create`, `batches.edit` ("Edit and add students": a batch made with
-     fewer students than the batch size starts only once "Add candidates" completes it), `batches.size` ("Set the batch
+     `batches.view`, `batches.create` (a batch is made with exactly the centre's batch size of students), `batches.edit`
+     ("Edit and add students": "Add candidates" may fill a batch's free places, never required), `batches.remove` ("Remove
+     students and dissolve": take students sent back to the Auditor out of a batch before it starts, or dissolve the whole
+     batch, with a reason; never the Super Admin), `batches.size` ("Set the batch
      size": its own centre's batch size under Settings, none of the centre's other settings), `technologies.view` and
      `technologies.edit` ("Technologies of a centre": the centre's own technologies, and Add technology).
      Without `followups.view` the centre sees no follow-ups; `batches.run` (start and end a batch) stays with the

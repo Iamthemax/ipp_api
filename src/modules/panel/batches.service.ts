@@ -26,16 +26,22 @@ import { actor, people } from './common';
 import { confirmIdentity } from './users.service';
 
 /*
- * Batches: a named group of at most as many students as the batch size of their district is set to (Settings: the default, or
- * the district's own), all of one district, at a center of the Center Master; one made with fewer has free places. While the form does not require a district, students without one go with any; a batch of only such
+ * Batches: a named group of exactly as many students as the batch size of its centre (Settings → Batch size, per centre),
+ * all of one district, at a center of the Center Master. While the form does not require a district, students without one go with any; a batch of only such
  * students is of its center's district. The Auditor makes one of approved forms that wait for a batch, which sends them to
  * the first officer level that is on at once. Its name, center, dates, delivery mode and technology can be changed until an
  * officer approves one of its students (DETAILS_LOCKED).
  *
  * Capacity: the size is taken from Settings when the batch is made and saved with it (batches.size); a later change of the
- * setting, up or down, is for new batches only. A batch may be made with fewer students than its size. A student sent back to
- * the Auditor may be moved to another batch with a free place (batch-transfer.service); the batch left then has a free place.
- * Add Candidates fills free places with approved students waiting for a batch. A batch starts only when it is complete (students = its saved size) and every student is final approved.
+ * setting, up or down, is for new batches only. A batch is made complete: never with fewer students than its size (nor more).
+ * A student sent back to the Auditor may be moved to another batch with a free place (batch-transfer.service), or taken out
+ * of the batch by the Centre Auditor (batch-removals.service); the batch left then has a free place. Batches made with fewer
+ * before this rule keep their free places. Add Candidates may fill free places with approved students waiting for a batch;
+ * it is never required.
+ *
+ * Start: the batch size does not count. A batch starts once it has a student and every student in it now is final approved
+ * (30 made, 2 rejected and removed: the 28 start). A student sent back to the Auditor who is still in the batch holds it
+ * until the Auditor sends them on again (and they are approved) or removes them.
  */
 
 const NAME_TAKEN = 'A batch with this name already exists. Choose another name.';
@@ -69,24 +75,24 @@ export const capacityOf = (size: number, students: number) => ({
   remaining: Math.max(size - students, 0),
   complete: students >= size,
 });
-/* "This batch contains 29 out of 30 candidates. Please add 1 more candidate to complete this batch." / "Batch is complete." */
-export function capacityMessage(size: number, students: number): string {
-  const missing = size - students;
-  if (missing <= 0) return 'Batch is complete.';
-  return `This batch contains ${students} out of ${size} candidates. Please add ${missing} more candidate${missing === 1 ? '' : 's'} to complete this batch.`;
-}
-/* Why the batch cannot start now; null = it can (or it already did). */
+export const NO_STUDENTS = 'This batch has no students: add candidates before it can start.';
+/* Why the batch cannot start now; null = it can (or it already did). Its size does not count, only the students in it now. */
 function notReady(b: BatchRow, p: BatchProgress): string | null {
   if (b.started_at) return null;
-  if (p.students < b.size) return capacityMessage(b.size, p.students);
-  if (!allApproved(p))
-    return `A batch starts once every student of it is final approved: ${p.stages.APPROVED} of ${p.students} are now.`;
-  return null;
+  if (!p.students) return NO_STUDENTS;
+  if (allApproved(p)) return null;
+  const back = p.stages.AUDITOR;
+  return (
+    `A batch starts once every student of it is final approved: ${p.stages.APPROVED} of ${p.students} are now.` +
+    (back
+      ? ` ${people(back)} ${back === 1 ? 'is' : 'are'} back with the Auditor: send them to the officers again, or remove them from the batch.`
+      : '')
+  );
 }
 const runDto = (b: BatchRow, p: BatchProgress) => ({
   status: runStatus(b),
-  /* Complete (students = saved size) and every student final approved. */
-  ready: p.students >= b.size && allApproved(p),
+  /* Every student in it now final approved (at least one); its size does not count. */
+  ready: allApproved(p),
   ready_reason: notReady(b, p),
   started_at: b.started_at,
   started_by: b.started_by,
@@ -225,11 +231,11 @@ export async function createBatch(req: Request, user: PanelUser, body: CreateBat
       const required = (await loadProgram(db)).requires('district_id');
       const district = districtOf(candidates, required) ?? centre.district_id;
       const { size, name: centreName } = await batchSizeOf(db, body.centre_id);
-      /* Fewer is allowed: the batch then has free places, filled with Add Candidates, and cannot start until it is complete. */
-      if (selected > size)
+      /* Made complete: exactly the centre's batch size, never fewer (no free places at the start) nor more. */
+      if (selected !== size)
         throw invalid(
           'ids',
-          `A batch of ${centreName} can have at most ${people(size)} (Settings → Batch size); ${selected} selected.`,
+          `A batch of ${centreName} must have exactly ${people(size)} (Settings → Batch size); ${selected} selected.`,
         );
       if (await one(`SELECT 1 FROM batches WHERE lower(name) = lower($1) AND deleted_at IS NULL`, [body.name], db))
         throw nameTaken();
@@ -426,7 +432,7 @@ const CLOCK_SLACK_MS = 5 * 60_000;
 
 /*
  * Starts or ends a batch, at the date and time the Auditor gives, after they confirmed their e-mail and password. A batch
- * starts once every student of it is finally approved, and only once; it ends once, after it started. Each is kept in
+ * starts once every student in it now is finally approved, however many of its size that is, and only once; it ends once, after it started. Each is kept in
  * batch_runs, audited, and sent to Sarthi with the batch (BATCH_UPDATE).
  */
 async function runBatch(req: Request, user: PanelUser, id: string, body: BatchRunBody, action: 'START' | 'END') {
@@ -439,7 +445,7 @@ async function runBatch(req: Request, user: PanelUser, id: string, body: BatchRu
     const b = (await findBatch(id, db))!;
     if (action === 'START') {
       if (b.started_at) throw AppError.conflict('This batch has already started.');
-      /* Complete by its saved size, and every student final approved. */
+      /* Every student in it now final approved; its size does not count. */
       const reason = notReady(b, (await batchProgress([id], db)).get(id)!);
       if (reason) throw AppError.conflict(reason);
       if (at < b.created_at) throw invalid('at', 'The start cannot be before the batch was created.');

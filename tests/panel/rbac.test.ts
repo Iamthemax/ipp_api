@@ -154,11 +154,13 @@ describe('batches of a centre', () => {
     const [a, b] = [await makeApplication('BATCH', { centre: mine, by: admin }), await makeApplication('BATCH', { centre: theirs, by: admin })];
     /* Another centre is not one the user knows. */
     expect(detailsOf(await create(ids([a]), { centre_id: theirs }))).toEqual([{ field: 'body.centre_id', message: 'Centre not found' }]);
-    /* A student of another centre is refused, also to the Super Admin. */
+    /* A student of another centre is refused, also to the Super Admin (two make the centre's batch size here). */
+    await setBatchSize(2, mine);
     expect(detailsOf(await create(ids([a, b]), {}, admin.token))).toEqual([
       { field: 'body.ids', message: '1 student of the selected are not students of this centre.' },
     ]);
     expect((await applicationRow(b.student.id)).batch_id).toBe(null);
+    await setBatchSize(1, mine);
     const made = await create(ids([a]));
     expect(made.status).toBe(201);
     expect(made.body.data).toMatchObject({ centre: { id: mine }, students: 1 });
@@ -169,7 +171,7 @@ describe('batches of a centre', () => {
     await setBatchSize(5, theirs);
     const two = [await makeApplication('BATCH', { centre: mine, by: admin }), await makeApplication('BATCH', { centre: mine, by: admin })];
     expect(detailsOf(await create(ids(two)))).toEqual([
-      { field: 'body.ids', message: 'A batch of Nashik Centre can have at most 1 student (Settings → Batch size); 2 selected.' },
+      { field: 'body.ids', message: 'A batch of Nashik Centre must have exactly 1 student (Settings → Batch size); 2 selected.' },
     ]);
     await put(`/manage/centres/${mine}/settings/batch`, local.token, { size: 2 });
     const made = await create(ids(two));
