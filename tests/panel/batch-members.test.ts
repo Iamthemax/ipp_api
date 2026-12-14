@@ -6,8 +6,8 @@ import { applicationRow, audits, get, post, setBatchSize, setStage, UNKNOWN_ID }
 
 /*
  * A batch's capacity is the size it was made with (batches.size), whatever Settings say later. Add Candidates
- * (POST /manage/batches/:id/members) fills its free places with approved students waiting for a batch; it starts only when
- * it is complete and every student is final approved.
+ * (POST /manage/batches/:id/members) may fill its free places with approved students waiting for a batch, never required: it
+ * starts once every student in it now is final approved, however many of its size that is.
  */
 let admin: TestPanelUser;
 let viewer: TestPanelUser;
@@ -28,30 +28,27 @@ const waiting = () => makeApplication('BATCH', { centre, by: admin });
 const outbox = () => rows<{ kind: string; batch_id: string; application_id: string | null }>(`SELECT kind, batch_id, application_id FROM link_outbox ORDER BY seq`);
 
 describe('the capacity of a batch', () => {
-  it('stays the saved size when Settings change, up or down', async () => {
+  it('stays the saved size when Settings change, up or down; it starts with the students it has', async () => {
     await setBatchSize(30);
     const b = await makeBatch({ centre, by: admin, size: 30 });
     for (let i = 0; i < 29; i++) await makeApplication('APPROVED', { centre, by: admin, batch: b });
-    const message = 'This batch contains 29 out of 30 candidates. Please add 1 more candidate to complete this batch.';
     for (const size of [30, 40, 10]) {
       await setBatchSize(size);
       const d = await batchOf(b);
       expect(d.size).toBe(30);
       expect(d.capacity).toEqual({ size: 30, students: 29, remaining: 1, complete: false });
-      expect(d.run).toMatchObject({ ready: false, ready_reason: message });
+      expect(d.run).toMatchObject({ ready: true, ready_reason: null });
       const listed = (await get('/manage/batches', admin.token)).body.data.find((x: { id: string }) => x.id === b);
       expect(listed.capacity).toEqual({ size: 30, students: 29, remaining: 1, complete: false });
     }
-    const res = await start(b);
-    expect([res.status, res.body.message]).toEqual([409, message]);
+    expect((await start(b)).status).toBe(200);
   });
 
-  it('says how many more, in the plural too, and complete once full', async () => {
+  it('is ready with the students it has, and complete once full', async () => {
     const b = await makeBatch({ centre, by: admin, size: 3 });
+    expect((await batchOf(b)).run).toMatchObject({ ready: false, ready_reason: 'This batch has no students: add candidates before it can start.' });
     await makeApplication('APPROVED', { centre, by: admin, batch: b });
-    expect((await batchOf(b)).run.ready_reason).toBe(
-      'This batch contains 1 out of 3 candidates. Please add 2 more candidates to complete this batch.',
-    );
+    expect((await batchOf(b)).run).toMatchObject({ ready: true, ready_reason: null });
     await makeApplication('APPROVED', { centre, by: admin, batch: b });
     await makeApplication('DIVISION', { centre, by: admin, batch: b });
     const d = await batchOf(b);
@@ -69,9 +66,8 @@ describe('POST /manage/batches/:id/members (Add Candidates)', () => {
     await makeApplication('APPROVED', { centre, by: admin, batch: b });
     const moved = await makeApplication('RETURNED', { centre, by: admin, batch: b });
     expect((await post(`/manage/applicants/${moved.student.id}/batch`, admin.token, { batch_id: other })).status).toBe(200);
-    expect((await batchOf(b)).run.ready_reason).toBe(
-      'This batch contains 1 out of 2 candidates. Please add 1 more candidate to complete this batch.',
-    );
+    /* The one left is final approved: it could start now; Add Candidates is not required. */
+    expect((await batchOf(b)).run).toMatchObject({ ready: true, ready_reason: null });
     /* Settings now say 40: the batch still has one free place only. */
     await setBatchSize(40);
     const [x, y] = [await waiting(), await waiting()];
@@ -141,19 +137,22 @@ describe('POST /manage/batches/:id/members (Add Candidates)', () => {
 });
 
 describe('starting a batch', () => {
-  it('only when it has as many students as its saved size and all are final approved', async () => {
-    const b = await makeBatch({ centre, by: admin, size: 2 });
+  it('once every student in it now is final approved, however many of its size; one back with the Auditor holds it', async () => {
+    const b = await makeBatch({ centre, by: admin, size: 3 });
+    let res = await start(b);
+    expect([res.status, res.body.message]).toEqual([409, 'This batch has no students: add candidates before it can start.']);
     const first = await makeApplication('DIVISION', { centre, by: admin, batch: b });
     await setStage(first.student.id, 'APPROVED');
-    let res = await start(b);
+    const back = await makeApplication('RETURNED', { centre, by: admin, batch: b });
+    res = await start(b);
     expect([res.status, res.body.message]).toEqual([
       409,
-      'This batch contains 1 out of 2 candidates. Please add 1 more candidate to complete this batch.',
+      'A batch starts once every student of it is final approved: 1 of 2 are now. 1 student is back with the Auditor: send them to the officers again, or remove them from the batch.',
     ]);
-    const second = await makeApplication('DIVISION', { centre, by: admin, batch: b });
-    res = await start(b);
-    expect([res.status, res.body.message]).toEqual([409, 'A batch starts once every student of it is final approved: 1 of 2 are now.']);
-    await setStage(second.student.id, 'APPROVED');
+    /* Removed by the Centre Auditor: the one left starts, 1 of 3. */
+    const auditor = await makePanelUser('CENTRE');
+    const removed = await post(`/manage/batches/${b}/remove`, auditor.token, { ids: [back.student.id], reason: 'Documents to be corrected' });
+    expect(removed.status).toBe(200);
     expect((await batchOf(b)).run).toMatchObject({ ready: true, ready_reason: null });
     expect((await start(b)).status).toBe(200);
   });

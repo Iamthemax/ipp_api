@@ -25,8 +25,8 @@ export const actor = (user: PanelUser): Actor => ({ kind: 'PANEL', id: user.id }
  * documents, nor decide on it as an officer (403), whatever their permissions.
  */
 export const NOT_BY_SUPER = 'The Super Admin does not edit or approve student forms or their documents.';
-export function notBySuper(user: PanelUser): PanelUser {
-  if (user.isSuper) throw AppError.forbidden(NOT_BY_SUPER);
+export function notBySuper(user: PanelUser, message: string = NOT_BY_SUPER): PanelUser {
+  if (user.isSuper) throw AppError.forbidden(message);
   return user;
 }
 export const people = (n: number) => `${n} student${n === 1 ? '' : 's'}`;

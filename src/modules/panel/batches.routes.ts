@@ -36,7 +36,7 @@ api.post(
   {
     auth: 'panel', can: 'batches.create',
     summary:
-      'Makes a batch of approved students of one district, at most as many as its batch size (fewer leaves free places), and sends it to the first officer level that is on',
+      'Makes a batch of approved students of one district, exactly as many as the batch size of its centre (422 when fewer or more), and sends it to the first officer level that is on',
     returns: 'BatchDetail',
     body: createBatchBody,
     status: 201,
@@ -86,7 +86,7 @@ api.post(
   {
     auth: 'panel', can: 'batches.edit', scope: { batch: 'id' },
     summary:
-      'Add Candidates: fills the free places of a batch that has not started with approved students waiting for a batch, of its district, every document verified (409 beyond its saved size), and sends them to the first officer level that is on',
+      'Add Candidates: fills the free places of a batch that has not started (never required) with approved students waiting for a batch, of its district, every document verified (409 beyond its saved size), and sends them to the first officer level that is on',
     returns: 'BatchDetail',
     params: batchParams,
     notFound: NOT_FOUND,
@@ -102,7 +102,7 @@ api.post(
     auth: 'panel', can: 'batches.run', scope: { batch: 'id' },
     limited: true,
     summary:
-      'Starts the batch at the given date and time, once it is complete (students = its saved size) and every student of it is final approved (409 says why not); the e-mail and password of the signed-in user confirm it (422 when wrong)',
+      'Starts the batch at the given date and time, once every student in it now is final approved, however many of its size that is (409 says why not); the e-mail and password of the signed-in user confirm it (422 when wrong)',
     returns: 'BatchDetail',
     params: batchParams,
     notFound: NOT_FOUND,

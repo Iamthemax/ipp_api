@@ -73,6 +73,11 @@ const ENDPOINTS: Row[] = [
   ['post', '/manage/batches/:id/members', 'panel', 'batches.edit', { batch: 'id' }],
   ['post', '/manage/batches/:id/start', 'panel', 'batches.run', { batch: 'id' }],
   ['post', '/manage/batches/:id/end', 'panel', 'batches.run', { batch: 'id' }],
+  ['post', '/manage/batches/:id/remove', 'panel', 'batches.remove', { batch: 'id' }],
+  ['post', '/manage/batches/:id/dissolve', 'panel', 'batches.remove', { batch: 'id' }],
+  ['get', '/manage/batch-removals', 'panel', 'batches.remove'],
+  ['get', '/manage/settings/batch-removals', 'panel', null],
+  ['put', '/manage/settings/batch-removals', 'super', null],
   ['get', '/manage/settings/batch-sizes', 'panel', ['batches.create', 'batches.edit', 'batches.size', 'settings.view']],
   ['get', '/manage/centres/:centreId/settings/batch', 'panel', ['settings.view', 'batches.size'], { centre: 'centreId' }],
   ['put', '/manage/centres/:centreId/settings/batch', 'panel', ['settings.edit', 'batches.size'], { centre: 'centreId' }],
@@ -129,10 +134,10 @@ beforeAll(async () => {
 afterAll(closeDatabase);
 
 describe('who may call the panel', () => {
-  it('has the 92 endpoints of the panel, each with its guard, permissions and scope', () => {
+  it('has the 97 endpoints of the panel, each with its guard, permissions and scope', () => {
     const shown = (list: Row[]) => list.map((e) => JSON.stringify(e.slice(0, 4).concat(e[4] ? [e[4]] : []))).sort();
     expect(shown(declared().map((e) => [e.method, e.path, e.auth, e.can ?? null, e.scope] as Row))).toEqual(shown(ENDPOINTS));
-    expect(ENDPOINTS).toHaveLength(92);
+    expect(ENDPOINTS).toHaveLength(97);
   });
 
   it.each(ENDPOINTS.filter(([, , auth]) => auth !== 'public'))('%s %s needs a panel session', async (method, path) => {
@@ -171,11 +176,15 @@ describe('who may call the panel', () => {
         [denied.id, needed],
       );
       expect((await call(method, address(path), denied.token)).status).toBe(403);
-      /* Any one of them is enough: past the permission check (whatever the record or body then says). */
+      /*
+       * Any one of them is enough: past the permission check (whatever the record, body or a setting then says: the removal
+       * records answer 403 RECORDS_OFF while the Super Admin has them switched off).
+       */
       for (const one of needed) {
         const granted = await makePanelUser({ permissions: [] });
         await pool.query(`INSERT INTO user_permissions (user_id, permission, allowed) VALUES ($1, $2, true)`, [granted.id, one]);
-        expect([path, one, (await call(method, address(path), granted.token)).status]).not.toEqual([path, one, 403]);
+        const res = await call(method, address(path), granted.token);
+        expect([path, one, res.status === 403 ? res.body.error?.code : res.status]).not.toEqual([path, one, 'FORBIDDEN']);
       }
     },
   );
