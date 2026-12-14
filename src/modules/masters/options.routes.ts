@@ -30,7 +30,7 @@ optionsApi.get(
     can: [...MASTERS, ...TECHNOLOGY_PICKERS],
     summary:
       'The choices of a list (CASTE, GENDER, …, or FIELD:<key> of an own dropdown field). Without masters.view or ' +
-      'masters.edit: the TECHNOLOGY list only (Technologies and the batch pages)',
+      "masters.edit: the TECHNOLOGY list only (Technologies and the batch pages), and of a user of some centres their centres' technologies only",
     returns: `${OPTION}[], with paging`,
     params: kindParams,
     notFound: 'List not found',
@@ -39,7 +39,9 @@ optionsApi.get(
   async ({ res, params, query }) => {
     const user = panelOf(res);
     if (params.kind !== 'TECHNOLOGY' && !MASTERS.some((p) => can(user, p))) throw AppError.forbidden(NOT_ALLOWED);
-    const { items, meta } = await optionsService.list(params.kind, query);
+    /* Without the Masters (masters.view, masters.edit: the whole master), a user of some centres sees only their centres' technologies. */
+    const masters = MASTERS.some((p) => can(user, p));
+    const { items, meta } = await optionsService.list(params.kind, query, masters ? null : user.centres);
     ok(res, items, undefined, meta);
   },
 );

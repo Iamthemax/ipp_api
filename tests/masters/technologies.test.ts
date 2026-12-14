@@ -261,3 +261,119 @@ describe('a centre never has two technologies of the same name', () => {
     expect((await patch(admin, await technology(b), { name_en: 'Robotics' })).status).toBe(200);
   });
 });
+
+describe('PATCH /manage/technologies/centres/:centreId/technologies/:code', () => {
+  const loginOf = (...ids: string[]) => makePanelUser({ permissions: ['technologies.view', 'technologies.edit'] }, { centres: ids });
+  const rename = (centre: string, code: string, body: object, by: TestPanelUser = admin) =>
+    patch(by, `/technologies/centres/${centre}/technologies/${code}`, body);
+  const SHARED =
+    'This technology is also given to a centre that is not yours: only the Super Admin can rename it (Masters → Technologies).';
+
+  it("a centre's login renames its own technology: its label only, never its code or id", async () => {
+    const atPune = await loginOf(pune);
+    const code = (await add(pune, { name_en: 'Drone Technolgy', name_mr: 'ड्रोन' }, atPune)).body.data.code as string;
+    const before = await stored(code);
+    const res = await rename(pune, code.toLowerCase(), { name_en: '  Drone   Technology ', name_mr: 'ड्रोन तंत्रज्ञान' }, atPune);
+    expect(res.status).toBe(200);
+    expect(res.body.message).toBe('Saved');
+    expect(res.body.data).toEqual({ centre: await rowOf(pune), code, name_en: 'Drone Technology', name_mr: 'ड्रोन तंत्रज्ञान' });
+    expect(await stored(code)).toEqual({ ...before, name_en: 'Drone Technology', name_mr: 'ड्रोन तंत्रज्ञान' });
+    /* What the centre's students choose from shows the new name. */
+    expect((await loadProgram()).technologies(pune).map((o) => [o.code, o.nameEn])).toEqual([[code, 'Drone Technology']]);
+    expect(await audits('edp.master.centre_technology_rename')).toMatchObject([
+      {
+        resource: 'program_options',
+        resource_id: before.id,
+        details: {
+          centre_id: pune,
+          code,
+          before: { name_en: 'Drone Technolgy', name_mr: 'ड्रोन' },
+          after: { name_en: 'Drone Technology', name_mr: 'ड्रोन तंत्रज्ञान' },
+        },
+      },
+    ]);
+    /* Unticked it is still the centre's. Left out, the Marathi name is kept; blank, it is cleared. */
+    expect((await set(pune, [], atPune)).status).toBe(200);
+    expect((await rename(pune, code, { name_en: 'Drones' }, atPune)).body.data.name_mr).toBe('ड्रोन तंत्रज्ञान');
+    expect((await rename(pune, code, { name_en: 'Drones', name_mr: '' }, atPune)).body.data.name_mr).toBeNull();
+    /* The same names again change nothing and are not recorded. */
+    expect((await rename(pune, code, { name_en: 'Drones', name_mr: '' }, atPune)).status).toBe(200);
+    expect(await audits('edp.master.centre_technology_rename')).toHaveLength(3);
+    /* Only the label: a code, an id or anything else in the body is refused, and nothing changes. */
+    for (const extra of [{ code: 'T99' }, { id: before.id }, { value: 'T99' }, { is_active: false }, { order: 1 }])
+      expect({ extra, status: (await rename(pune, code, { name_en: 'Robots', ...extra }, atPune)).status }).toEqual({ extra, status: 422 });
+    expect(await stored(code)).toEqual({ ...before, name_en: 'Drones', name_mr: null });
+    expect(issues(await rename(pune, code, {}, atPune))).toEqual({ 'body.name_en': 'Name is required' });
+  });
+
+  it("renames only a technology of the centre, of the user's centres, with technologies.edit; one centre never two of a name", async () => {
+    const [atPune, atNashik] = [await loginOf(pune), await loginOf(nashik)];
+    const mine = (await add(pune, { name_en: 'Robotics' }, atPune)).body.data.code as string;
+    const theirs = (await add(nashik, { name_en: 'IoT' }, atNashik)).body.data.code as string;
+    refused(await rename(nashik, theirs, { name_en: 'Hacked' }, atPune), 404, 'Centre not found');
+    refused(await rename(pune, theirs, { name_en: 'Hacked' }, atPune), 404, 'Technology not found in this centre');
+    refused(await rename(pune, 'T99', { name_en: 'Hacked' }, atPune), 404, 'Technology not found in this centre');
+    const viewer = await makePanelUser({ permissions: ['technologies.view'] }, { centres: [pune] });
+    expect((await rename(pune, mine, { name_en: 'Hacked' }, viewer)).status).toBe(403);
+    const other = (await add(pune, { name_en: 'Drones' }, atPune)).body.data.code as string;
+    refused(await rename(pune, other, { name_en: 'robotics' }, atPune), 409, 'Pune Centre already has a technology named "robotics".');
+    /* A deleted one is gone. */
+    expect((await del(admin, await technology(other))).status).toBe(200);
+    refused(await rename(pune, other, { name_en: 'Hacked' }, atPune), 404, 'Technology not found in this centre');
+    expect(await audits('edp.master.centre_technology_rename')).toEqual([]);
+    expect((await stored(theirs)).name_en).toBe('IoT');
+  });
+
+  it("one organisation's login renames one of its several centres' technologies; given to another's centre, only the Super Admin", async () => {
+    /* ABC: one login for its two centres, Pune and Nashik. */
+    const abc = await loginOf(pune, nashik);
+    const code = (await add(pune, { name_en: 'Drone Technology' }, abc)).body.data.code as string;
+    expect((await set(nashik, [code], abc)).status).toBe(200);
+    expect((await rename(nashik, code, { name_en: 'Drones' }, abc)).status).toBe(200);
+    expect([(await rowOf(pune))!.codes, (await rowOf(nashik))!.codes]).toEqual([[code], [code]]);
+    /* The Super Admin gives it to Mumbai, a centre of another organisation: ABC may no longer rename it, the Super Admin may. */
+    const mumbai = await makeCentre({ name: 'Mumbai Centre', code: 'MUMC', technologies: [] });
+    expect((await set(mumbai, [code])).status).toBe(200);
+    refused(await rename(pune, code, { name_en: 'Drone Pilots' }, abc), 409, SHARED);
+    expect((await stored(code)).name_en).toBe('Drones');
+    const byAdmin = await rename(pune, code, { name_en: 'Drone Pilots' }, admin);
+    expect(byAdmin.status).toBe(200);
+    expect((await stored(code)).name_en).toBe('Drone Pilots');
+  });
+});
+
+describe("a centre never sees another centre's technologies", () => {
+  it('in the Technology list and the Technology filter of the student lists; a user of every centre and the Masters see every one', async () => {
+    const loginOf = (centre: string) =>
+      makePanelUser({ permissions: ['technologies.view', 'technologies.edit', 'students.view'] }, { centres: [centre] });
+    const [atPune, atNashik] = [await loginOf(pune), await loginOf(nashik)];
+    const drone = (await add(pune, { name_en: 'Drone Technology' }, atPune)).body.data.code as string;
+    const secret = (await add(nashik, { name_en: 'Drone Technology' }, atNashik)).body.data.code as string;
+    await add(nashik, { name_en: 'Nashik Secret Course' }, atNashik);
+    expect((await set(pune, ['T01', drone])).status).toBe(200);
+    const t01 = (await stored('T01')).name_en as string;
+
+    const list = async (by: TestPanelUser) =>
+      ((await get(by, '/masters/TECHNOLOGY', { limit: 100 })).body.data as { code: string }[]).map((t) => t.code);
+    expect(await list(atPune)).toEqual(['T01', drone]);
+    expect(await list(atNashik)).toEqual([secret, expect.any(String)]);
+    expect((await list(admin)).length).toBeGreaterThan(4);
+    /* The Masters (masters.view) are the whole master, also for a user of some centres. */
+    const masters = await makePanelUser({ permissions: ['masters.view'] }, { centres: [pune] });
+    expect(await list(masters)).toEqual(await list(admin));
+
+    const filter = async (by: TestPanelUser) => ((await get(by, '/filters')).body.data.technologies as { name: string }[]).map((t) => t.name);
+    /* Pune's Drone Technology alone in Pune's list: no code is needed to tell it apart. */
+    expect(await filter(atPune)).toEqual([t01, 'Drone Technology']);
+    const team = await makePanelUser({ permissions: ['students.view'] }, { centres: [nashik] });
+    expect(await filter(team)).toEqual(['Drone Technology', 'Nashik Secret Course']);
+    expect(await filter(admin)).toEqual(
+      expect.arrayContaining([t01, `Drone Technology (${drone})`, `Drone Technology (${secret})`, 'Nashik Secret Course']),
+    );
+  });
+});
+
+/* The stored row of a technology, by its code. */
+async function stored(code: string) {
+  return (await pool.query(`SELECT id, code, name_en, name_mr FROM program_options WHERE kind = 'TECHNOLOGY' AND code = $1`, [code])).rows[0];
+}

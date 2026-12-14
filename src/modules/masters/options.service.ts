@@ -13,6 +13,7 @@ import {
   PROGRAM_KINDS,
 } from '../../program/constants';
 import { loadProgram, optionsKind, optionValue, type ProgramField } from '../../program/masters';
+import { centreSql, type Centres } from '../../program/scope';
 import { lock, orConflict, record, type By } from './common.service';
 import type { NewOptionBody, OptionListQuery, UpdateOptionBody } from './options.schemas';
 
@@ -204,7 +205,7 @@ async function insertOption(db: Db, kind: string, body: NewOptionBody): Promise<
  * A technology renamed to `name`: refused if a centre that has it has another technology of that name (a centre never has two of
  * the same name; two centres may).
  */
-async function assertNameFreeInCentres(db: Db, id: string, name: string): Promise<void> {
+export async function assertNameFreeInCentres(db: Db, id: string, name: string): Promise<void> {
   const clash = await one<{ centre: string }>(
     `SELECT c.name AS centre FROM centre_technologies mine
      JOIN centre_technologies other ON other.centre_id = mine.centre_id AND other.option_id <> mine.option_id
@@ -251,10 +252,13 @@ export const optionsService = {
     });
   },
 
-  async list(kind: string, q: OptionListQuery) {
+  /* scope = the centres of a user without the Masters: their Technology list has only their centres' technologies. */
+  async list(kind: string, q: OptionListQuery, scope: Centres = null) {
     await assertKind(pool, kind);
     const params: unknown[] = [kind];
     let where = 'o.kind = $1 AND o.deleted_at IS NULL';
+    if (kind === 'TECHNOLOGY' && scope)
+      where += ` AND EXISTS (SELECT 1 FROM centre_technologies t WHERE t.option_id = o.id${centreSql(scope, 't.centre_id', params)})`;
     if (q.status) where += ` AND o.is_active = ${q.status === 'ACTIVE'}`;
     if (q.search) {
       const n = `$${params.push(contains(q.search))}`;

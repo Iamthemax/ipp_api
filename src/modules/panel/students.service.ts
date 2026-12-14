@@ -37,6 +37,7 @@ import {
   type EditChange,
 } from './common';
 import { finalShownAs, shownApproval, shownHistory, shownStage, type FinalShownAs } from '../../program/final-view';
+import { technologyCodesOf } from '../masters/technologies.service';
 import { followUpDto } from './follow-ups.service';
 import { countStudents, findStudents } from './students.repository';
 import type { StudentListQuery } from './students.schemas';
@@ -77,11 +78,19 @@ const followUpChoices = () =>
     [FOLLOW_UP_KIND],
   );
 
-/* The choices of the list's filters; a caste that is switched off is one too (forms may hold it). */
+/*
+ * The choices of the list's filters; a caste that is switched off is one too (forms may hold it). Technologies: only those of
+ * the user's centres (every one for a user of every centre), so a centre never sees another centre's.
+ */
 export async function filters(centres: Centres, as: FinalShownAs = 'APPROVED') {
-  const [choices, program, followUps] = await Promise.all([filterChoices(centres), loadProgram(), followUpChoices()]);
-  /* Two centres may each have a technology of the same name: then its code tells them apart ("… (T14)"). */
-  const techs = program.allOf('TECHNOLOGY');
+  const [choices, program, followUps, own] = await Promise.all([
+    filterChoices(centres),
+    loadProgram(),
+    followUpChoices(),
+    technologyCodesOf(centres),
+  ]);
+  /* Two of the user's centres may each have a technology of the same name: then its code tells them apart ("… (T14)"). */
+  const techs = program.allOf('TECHNOLOGY').filter((o) => own === null || own.includes(o.code));
   const named = (o: (typeof techs)[number]) => shownName(o).toLowerCase();
   const repeated = (o: (typeof techs)[number]) => techs.filter((t) => named(t) === named(o)).length > 1;
   return {
