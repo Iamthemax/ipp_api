@@ -92,6 +92,21 @@ function notReady(b: BatchRow, p: BatchProgress): string | null {
       : '')
   );
 }
+/* A day as the screens show it: 2027-03-14 → 14/03/2027. */
+const dayText = (day: string) => day.split('-').reverse().join('/');
+/* The day after a day (YYYY-MM-DD). */
+const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/*
+ * The first day an ongoing batch may be ended, and the earliest end date it may be given: its end date, set at the start (a
+ * batch is not ended early). A batch started without one (before the start asked for it) may end the day after its start
+ * date, or from the day it was started. null = not ongoing.
+ */
+export function endsFrom(b: Pick<BatchRow, 'started_at' | 'ended_at' | 'start_date' | 'end_date'>): string | null {
+  if (!b.started_at || b.ended_at) return null;
+  return b.end_date ?? (b.start_date ? dayAfter(b.start_date) : today(b.started_at));
+}
+
 const runDto = (b: BatchRow, p: BatchProgress) => ({
   status: runStatus(b),
   /* Every student in it now final approved (at least one); its size does not count. */
@@ -101,6 +116,8 @@ const runDto = (b: BatchRow, p: BatchProgress) => ({
   started_by: b.started_by,
   ended_at: b.ended_at,
   ended_by: b.ended_by,
+  /* An ongoing batch: the first day it may be ended (its end date); null otherwise. */
+  ends_from: endsFrom(b),
 });
 
 /* Batches as listed, each with where its students are now. */
@@ -145,8 +162,17 @@ export async function batch(id: string, db: Db = pool) {
   const members = await findMembers(id, db);
   const program = await loadProgram(db);
   /* Every start and end, oldest first. */
-  const runs = await rows<{ action: 'START' | 'END'; at: Date; by: string; recorded_at: Date }>(
-    `SELECT action, at, actor_name AS by, created_at AS recorded_at FROM batch_runs WHERE batch_id = $1 ORDER BY seq`,
+  /* Every start and end with the batch's dates as they were set then (null on the ones made before migration 0028). */
+  const runs = await rows<{
+    action: 'START' | 'END';
+    at: Date;
+    by: string;
+    recorded_at: Date;
+    start_date: string | null;
+    end_date: string | null;
+  }>(
+    `SELECT action, at, actor_name AS by, created_at AS recorded_at, start_date, end_date
+     FROM batch_runs WHERE batch_id = $1 ORDER BY seq`,
     [id],
     db,
   );
@@ -431,9 +457,6 @@ export async function addMembers(req: Request, user: PanelUser, id: string, ids:
 
 /* ------------------------------------------------------------------------------------------------------------ start, end */
 
-/* A date and time a little ahead of the server's clock is still now (the browser's clock may run ahead). */
-const CLOCK_SLACK_MS = 5 * 60_000;
-
 /*
  * Starts a batch, after the Auditor confirmed their e-mail and password, with its From and To dates (start_date, end_date:
  * today or later where the program is run, the To date after it). A batch starts once every student in it now is finally
@@ -455,12 +478,11 @@ export async function startBatch(req: Request, user: PanelUser, id: string, body
       [id, user.id, body.start_date, body.end_date],
       db,
     );
-    await db.query(`INSERT INTO batch_runs (batch_id, action, at, panel_user_id, actor_name) VALUES ($1, 'START', $2, $3, $4)`, [
-      id,
-      started!.at,
-      user.id,
-      user.name,
-    ]);
+    /* The history keeps the dates set at this start. */
+    await db.query(
+      `INSERT INTO batch_runs (batch_id, action, at, panel_user_id, actor_name, start_date, end_date) VALUES ($1, 'START', $2, $3, $4, $5, $6)`,
+      [id, started!.at, user.id, user.name, body.start_date, body.end_date],
+    );
     await audit.inTx(db, req, {
       action: 'edp.batch.start',
       resource: 'batch',
@@ -478,32 +500,45 @@ export async function startBatch(req: Request, user: PanelUser, id: string, body
 }
 
 /*
- * Ends an ongoing batch, at the date and time the Auditor gives (not in the future, not before it started), after they
- * confirmed their e-mail and password; only once. Kept in batch_runs and audited.
+ * Ends an ongoing batch, after the Auditor confirmed their e-mail and password; only once. A batch is not ended early: not
+ * before its end date (endsFrom). The Auditor gives the day it ended, from that end date up to today (the end date set at the
+ * start, as the form offers it, or a later day); it becomes the batch's end date. The end is recorded now (ended_at, the END
+ * of batch_runs, with the batch's dates), and audited with the end date it had before.
  */
 export async function endBatch(req: Request, user: PanelUser, id: string, body: BatchRunBody) {
   await confirmIdentity(user, body.email, body.password);
-  const at = new Date(body.at);
-  if (at.getTime() > Date.now() + CLOCK_SLACK_MS) throw invalid('at', 'The end cannot be in the future.');
   return transaction(async (db) => {
     if (!(await lockBatch(id, db))) throw AppError.notFound('Batch not found');
     const b = (await findBatch(id, db))!;
     if (!b.started_at) throw AppError.conflict('This batch has not started yet.');
     if (b.ended_at) throw AppError.conflict('This batch has already ended.');
-    if (at < b.started_at) throw invalid('at', 'The end cannot be before the batch started.');
-    await db.query(`UPDATE batches SET ended_at = $2, ended_by = $3 WHERE id = $1`, [id, at, user.id]);
-    await db.query(`INSERT INTO batch_runs (batch_id, action, at, panel_user_id, actor_name) VALUES ($1, 'END', $2, $3, $4)`, [
-      id,
-      at,
-      user.id,
-      user.name,
-    ]);
+    const from = endsFrom(b)!;
+    const now = today();
+    if (now < from) throw AppError.conflict(`This batch can be ended from ${dayText(from)}, its end date: a batch is not ended early.`);
+    if (body.end_date > now) throw invalid('end_date', 'The end date cannot be after today.');
+    if (body.end_date < from)
+      throw invalid(
+        'end_date',
+        b.end_date
+          ? `The end date cannot be before ${dayText(from)}, the end date set when the batch started.`
+          : `The end date must be after the start date (${dayText(b.start_date ?? from)}).`,
+      );
+    const ended = await one<{ at: Date }>(
+      `UPDATE batches SET ended_at = now(), ended_by = $2, end_date = $3 WHERE id = $1 RETURNING ended_at AS at`,
+      [id, user.id, body.end_date],
+      db,
+    );
+    /* The history keeps the batch's dates at this end: its start date, and the end date given now. */
+    await db.query(
+      `INSERT INTO batch_runs (batch_id, action, at, panel_user_id, actor_name, start_date, end_date) VALUES ($1, 'END', $2, $3, $4, $5, $6)`,
+      [id, ended!.at, user.id, user.name, b.start_date, body.end_date],
+    );
     await audit.inTx(db, req, {
       action: 'edp.batch.end',
       resource: 'batch',
       resourceId: id,
       actor: actor(user),
-      details: { at: at.toISOString() },
+      details: { at: ended!.at.toISOString(), end_date: body.end_date, before: { end_date: b.end_date } },
     });
     return batch(id, db);
   });
