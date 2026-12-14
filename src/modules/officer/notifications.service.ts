@@ -3,26 +3,49 @@ import { pool, rows } from '../../db/pool';
 import type { PanelUser } from '../../http/auth';
 import { listQuery, offset, pageMeta } from '../../lib/paging';
 import { uuid } from '../../lib/text';
+import type { NotificationKind } from '../../program/chain';
 import { centreSql } from '../../program/scope';
+import { isOfficer } from './officer.access';
 
 /*
- * The bell of the panel: a centre's users (final_approved.view) are told when forms of their batches get the final approval
- * (program/chain.ts notifyFinalApproved), from the last officer level that is on or by a chain switch. Read or not per user.
+ * The bell of the panel (final_approved.view): a centre's users are told of the officers' decisions on the forms of their
+ * batches (program/chain.ts notify): the final approval (from the last officer level that is on, or by a chain switch), an
+ * approval that sends forms on to the next level, and a rejection that sends them back. Officers and the Super Admin see only
+ * the final approvals. Read or not per user.
  */
 export const notificationsQuery = listQuery(['updatedAt'] as const);
 export const readBody = z
   .object({ ids: z.array(uuid('Notification').transform((v) => v.toLowerCase())).max(500).optional() })
   .strict();
 
-const FINAL_BY: Record<string, string> = { 'Head Officer': 'Head Office', 'Super Admin': 'Super Admin' };
+/* How the deciding role is named in a notification. */
+const NAMED: Record<string, string> = { 'Head Officer': 'Head Office', 'Super Admin': 'Super Admin' };
 
-/* FROM and WHERE of the user's notifications (their centres; `r` = their read mark). */
+/*
+ * FROM and WHERE of the user's notifications (their centres; `r` = their read mark). Officers and the Super Admin are told
+ * only of final approvals: the list, the unread count and "mark read" all go by this.
+ */
 function scope(user: PanelUser, params: unknown[]): string {
   params.push(user.id);
+  const kinds = isOfficer(user) ? ` AND n.kind = 'FINAL_APPROVED'` : '';
   return `FROM panel_notifications n
     LEFT JOIN batches b ON b.id = n.batch_id
     LEFT JOIN panel_notification_reads r ON r.notification_id = n.id AND r.user_id = $${params.length}::uuid
-    WHERE (b.id IS NULL OR b.deleted_at IS NULL)${centreSql(user.centres, 'n.centre_id', params)}`;
+    WHERE (b.id IS NULL OR b.deleted_at IS NULL)${kinds}${centreSql(user.centres, 'n.centre_id', params)}`;
+}
+
+/* The title and the text of a notification. */
+function wording(kind: NotificationKind, count: number, byRole: string | null, code: string | null, batchName: string | null) {
+  const by = NAMED[byRole ?? ''] ?? byRole ?? 'the officers';
+  const forms = `${count} form${count === 1 ? '' : 's'} of batch ${batchName ?? ''} ${count === 1 ? 'was' : 'were'}`;
+  const of = code ? ` — ${code}` : '';
+  const [title, body] =
+    kind === 'OFFICER_APPROVED'
+      ? [`Approved by ${by}${of}`, `${forms} approved by ${by} and sent on for the next approval.`]
+      : kind === 'OFFICER_REJECTED'
+        ? [`Rejected by ${by}${of}`, `${forms} rejected by ${by} and sent back.`]
+        : [`Final approval received${of}`, `${forms} finally approved by ${by}.`];
+  return { title, body: body.replace(/\s+/g, ' ') };
 }
 
 const unreadOf = async (user: PanelUser): Promise<{ total: number; unread: number }> => {
@@ -39,7 +62,7 @@ export async function notifications(user: PanelUser, q: z.infer<typeof notificat
   const params: unknown[] = [];
   const found = await rows<{
     id: string;
-    kind: 'FINAL_APPROVED';
+    kind: NotificationKind;
     count: number;
     by_role: string | null;
     batch_id: string | null;
@@ -53,19 +76,14 @@ export async function notifications(user: PanelUser, q: z.infer<typeof notificat
        ${scope(user, params)} ORDER BY n.updated_at DESC, n.id DESC LIMIT ${q.limit} OFFSET ${offset(q)}`,
     params,
   );
-  const items = found.map((n) => {
-    const by = FINAL_BY[n.by_role ?? ''] ?? n.by_role ?? 'the officers';
-    const forms = `${n.count} form${n.count === 1 ? '' : 's'}`;
-    return {
-      id: n.id,
-      kind: n.kind,
-      title: `Final approval received${n.batch_code ? ` — ${n.batch_code}` : ''}`,
-      body: `${forms} of batch ${n.batch_name ?? ''} ${n.count === 1 ? 'was' : 'were'} finally approved by ${by}.`.replace(/\s+/g, ' '),
-      batch: n.batch_id ? { id: n.batch_id, code: n.batch_code, name: n.batch_name } : null,
-      createdAt: n.updated_at.toISOString(),
-      read: n.read,
-    };
-  });
+  const items = found.map((n) => ({
+    id: n.id,
+    kind: n.kind,
+    ...wording(n.kind, n.count, n.by_role, n.batch_code, n.batch_name),
+    batch: n.batch_id ? { id: n.batch_id, code: n.batch_code, name: n.batch_name } : null,
+    createdAt: n.updated_at.toISOString(),
+    read: n.read,
+  }));
   return { items, meta: { ...pageMeta(q, counts.total), unread: counts.unread } };
 }
 

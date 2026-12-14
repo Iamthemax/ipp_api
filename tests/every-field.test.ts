@@ -28,7 +28,7 @@ setUp();
 let admin: TestPanelUser;
 beforeEach(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN');
+  admin = await makePanelUser('CENTRE');
 });
 
 const KEYS = [...FIELDS[1], ...FIELDS[2]].map((f) => f.key);

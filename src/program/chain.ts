@@ -65,23 +65,35 @@ export function previousStage(stage: OfficerStage, c: Chain): OfficerStage | nul
 }
 
 /*
- * Tells the centre's panel users that forms of their batches got the final approval: one notification per batch and day,
- * its count growing, unread again for everybody when it grows.
+ * What the centre's panel users are told about the forms of their batches (panel_notifications.kind): the final approval
+ * (from the last level that is on, or by a chain switch), an officer's approval that sends them on to the next level, or an
+ * officer's rejection that sends them back.
  */
-export async function notifyFinalApproved(db: Db, applicationIds: readonly string[], byRole: string): Promise<void> {
+export const NOTIFICATION_KINDS = ['FINAL_APPROVED', 'OFFICER_APPROVED', 'OFFICER_REJECTED'] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+/*
+ * Tells the centre's panel users of a decision on forms of their batches: one notification per kind, batch, day and deciding
+ * role, its count growing, unread again for everybody when it grows. Forms outside a batch give none.
+ */
+export async function notify(db: Db, kind: NotificationKind, applicationIds: readonly string[], byRole: string): Promise<void> {
   if (!applicationIds.length) return;
   const touched = await rows<{ id: string }>(
     `INSERT INTO panel_notifications AS n (kind, centre_id, batch_id, count, by_role)
-     SELECT 'FINAL_APPROVED', b.centre_id, b.id, count(*)::int, $2
+     SELECT $3, b.centre_id, b.id, count(*)::int, $2
        FROM applications p JOIN batches b ON b.id = p.batch_id
       WHERE p.id = ANY($1::uuid[])
       GROUP BY b.centre_id, b.id
-     ON CONFLICT (kind, batch_id, day) DO UPDATE
-       SET count = n.count + excluded.count, by_role = excluded.by_role, updated_at = now()
+     ON CONFLICT (kind, batch_id, day, by_role) DO UPDATE
+       SET count = n.count + excluded.count, updated_at = now()
      RETURNING n.id`,
-    [applicationIds, byRole],
+    [applicationIds, byRole, kind],
     db,
   );
   if (touched.length)
     await db.query(`DELETE FROM panel_notification_reads WHERE notification_id = ANY($1::uuid[])`, [touched.map((t) => t.id)]);
 }
+
+/* The final approval of forms of the centre's batches (by the last level that is on, or by a chain switch). */
+export const notifyFinalApproved = (db: Db, applicationIds: readonly string[], byRole: string): Promise<void> =>
+  notify(db, 'FINAL_APPROVED', applicationIds, byRole);

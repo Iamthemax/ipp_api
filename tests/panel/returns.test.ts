@@ -13,7 +13,7 @@ let admin: TestPanelUser;
 let centre: string;
 beforeEach(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+  admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
   centre = await makeCentre({ name: 'Nashik Center' });
 });
 afterEach(() => vi.restoreAllMocks());
@@ -41,7 +41,9 @@ describe('sending back to the candidate is gone', () => {
     }
     expect(await returnsOf(s.applicationId)).toEqual([]);
     expect(await audits('edp.application.return')).toEqual([]);
-    const catalogue = JSON.stringify((await get('/manage/permissions', admin.token)).body.data);
+    /* The catalogue of permissions is the Super Admin's (roles). */
+    const superAdmin = await makePanelUser('ADMIN');
+    const catalogue = JSON.stringify((await get('/manage/permissions', superAdmin.token)).body.data);
     expect(catalogue).toContain('approval.approve');
     expect(catalogue).not.toContain('approval.return');
     expect(catalogue).not.toMatch(/send back to the candidate/i);

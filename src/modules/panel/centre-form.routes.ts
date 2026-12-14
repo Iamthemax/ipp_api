@@ -19,7 +19,7 @@ import { docTypeParams, saveStepBody, stepParams, submitBody } from '../student/
 import { applicationService } from '../student/application.service';
 import { documentsService } from '../student/documents.service';
 import { submit } from '../student/submission.service';
-import { actor, STUDENT_NOT_FOUND } from './common';
+import { actor, notBySuper, STUDENT_NOT_FOUND } from './common';
 
 /*
  * The centre fills a student's form (students.create): the student visits the centre, and its panel user makes the account
@@ -138,7 +138,7 @@ api.put(
   async ({ res, params, body }) => {
     const step = params.step === '1' ? 1 : params.step === '2' ? 2 : null;
     if (!step) throw AppError.validation([{ field: 'params.step', message: 'The step must be 1 or 2' }]);
-    const account = await draftAccount(panelOf(res), params.id);
+    const account = await draftAccount(notBySuper(panelOf(res)), params.id);
     const data = 'centre_id' in body.data || step === 1 ? { ...body.data, centre_id: account.centre_id ?? '' } : body.data;
     ok(res, await applicationService.saveStep(account, step, { ...body, data }), 'Saved');
   },
@@ -148,13 +148,14 @@ api.post(
   '/manage/applicants/:id/draft/documents',
   { ...CAN, summary: 'Uploads documents of step 3 of the student’s form', returns: 'Application', params: draftParams, upload: true },
   async ({ req, res, params }) =>
-    ok(res, await documentsService.upload(await draftAccount(panelOf(res), params.id), uploadedFiles(req)), 'Uploaded'),
+    ok(res, await documentsService.upload(await draftAccount(notBySuper(panelOf(res)), params.id), uploadedFiles(req)), 'Uploaded'),
 );
 
 api.delete(
   '/manage/applicants/:id/draft/documents/:docType',
   { ...CAN, summary: 'Removes an uploaded document of the student’s draft', returns: 'Application', params: docDraftParams },
-  async ({ res, params }) => ok(res, await documentsService.remove(await draftAccount(panelOf(res), params.id), params.docType), 'Removed'),
+  async ({ res, params }) =>
+    ok(res, await documentsService.remove(await draftAccount(notBySuper(panelOf(res)), params.id), params.docType), 'Removed'),
 );
 
 api.get(
@@ -175,7 +176,7 @@ api.post(
   '/manage/applicants/:id/draft/submit',
   { ...CAN, status: 201, summary: 'Submits the student’s form', returns: 'registration_id, registration_number and status', params: draftParams, body: submitBody },
   async ({ req, res, params }) => {
-    const user = panelOf(res);
+    const user = notBySuper(panelOf(res));
     const account = await draftAccount(user, params.id);
     const done = await submit(req, account);
     await audit.record(req, {

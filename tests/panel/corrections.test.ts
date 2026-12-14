@@ -24,7 +24,7 @@ let admin: TestPanelUser;
 let centre: string;
 beforeEach(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+  admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
   centre = await makeCentre({ name: 'Nashik Center' });
 });
 afterEach(() => vi.restoreAllMocks());
@@ -383,7 +383,7 @@ describe('PUT /manage/applicants/:id/form', () => {
 
   it('keeps both changes of two Auditors who edit other fields at the same moment', async () => {
     const id = (await makeApplication('SUBMITTED', { centre })).student.id;
-    const second = await makePanelUser('ADMIN');
+    const second = await makePanelUser('CENTRE');
     const both = await Promise.all([
       edit(id, { landmark: 'Near the temple' }),
       edit(id, { father_name: 'Suresh Testkar' }, second.token),

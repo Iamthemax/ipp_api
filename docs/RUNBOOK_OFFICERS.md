@@ -14,6 +14,28 @@ also adds the approval-chain switches, the Auditor's notification bell, and form
 No existing column changes, and no existing row is changed or deleted. Every form keeps its stage and its whole history,
 including the decisions officers made in Sarthi.
 
+## Updating a live database that already has this release (migration 0026)
+
+The live database already has migrations up to `0025_centre_technology_ticked.sql`. The update that tells the centre of
+every officer decision (docs/OFFICER_APPROVALS.md, "The Auditor's notifications") adds
+`0026_centre_notifications.sql`. **It must run before the new API starts**: the API refuses to start while a migration is
+pending.
+
+What 0026 changes: only the rules of `panel_notifications`. Its `kind` may now also be `OFFICER_APPROVED` and
+`OFFICER_REJECTED`, and its unique index becomes one row per kind, batch, day and deciding role (it was per kind, batch and
+day). No row is added, changed or deleted; every existing row fits the new rules. It runs in a transaction and can run again.
+
+1. Check that the live database is where you expect: `SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1;` gives
+   `0025_centre_technology_ticked.sql`.
+2. Build the new API, then run `npm run db:migrate:prod`: it reports `0026_centre_notifications.sql`.
+3. Start the new API at once, and deploy the portal with it. Between steps 2 and 3 the old API cannot store a final
+   approval (its notification no longer matches the index): the officer gets an error, nothing is saved, and it can be
+   approved again once the new API runs. Keep that gap to seconds.
+4. Undo, if ever needed: stop the API; delete the notifications of the new kinds
+   (`DELETE FROM panel_notifications WHERE kind <> 'FINAL_APPROVED';`, which removes only those bell messages); put back
+   the check and the index of migration 0018 (the old index cannot come back while a batch has two final approval rows of
+   one day from different levels: merge those first); delete the 0026 row of `schema_migrations`; start the previous API.
+
 ## Before (do these first, in this order)
 
 1. **Freeze Sarthi decisions.** Tell the officers to stop deciding in Sarthi from the agreed time.

@@ -18,7 +18,7 @@ let admin: TestPanelUser;
 let form: Form;
 beforeAll(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN');
+  admin = await makePanelUser('CENTRE');
   form = { ...(await formValues(await makeCentre())), email: 'asha@example.test', aadhaar_number: newAadhaar() };
 });
 afterEach(() => vi.useRealTimers());

@@ -4,6 +4,7 @@ import { closeDatabase, resetDatabase } from '../helpers/db';
 import { districtId, makeApplication, makeBatch, makeCentre, makePanelUser, type TestPanelUser } from '../helpers/factory';
 import { get, post, put } from '../panel/helpers';
 import { CHAIN_EMPTY } from '../../src/modules/officer/officer.service';
+import { NOT_BY_SUPER } from '../../src/modules/panel/common';
 import { DISABILITY_ABOVE_40 } from '../../src/program/constants';
 
 /* The officers' approval chain in IPP (docs/OFFICER_APPROVALS.md), with Sarthi's rules. */
@@ -169,11 +170,16 @@ describe('deciding', () => {
     expect(events.map((e) => e.actor_role)).toEqual(['Divisional Officer', 'COEP', 'Head Officer']);
     expect(events.every((e) => e.actor_kind === 'PANEL')).toBe(true);
 
+    /* The centre is told of each step, the latest first. */
     const bell = await get('/manage/notifications', auditor.token);
     expect(bell.status).toBe(200);
-    expect(bell.body.meta.unread).toBe(1);
+    expect(bell.body.meta.unread).toBe(3);
+    expect(bell.body.data.map((n: { kind: string; body: string }) => [n.kind, n.body])).toEqual([
+      ['FINAL_APPROVED', expect.stringContaining('finally approved by Head Office')],
+      ['OFFICER_APPROVED', expect.stringContaining('approved by COEP and sent on for the next approval')],
+      ['OFFICER_APPROVED', expect.stringContaining('approved by Divisional Officer and sent on for the next approval')],
+    ]);
     expect(bell.body.data[0]).toMatchObject({ kind: 'FINAL_APPROVED', read: false, batch: { id: batch } });
-    expect(bell.body.data[0].body).toContain('Head Office');
     expect((await post('/manage/notifications/read', auditor.token, {})).body.data).toEqual({ unread: 0 });
   });
 
@@ -210,6 +216,106 @@ describe('deciding', () => {
     const res = await post(`${BASE}/batches/${batch}/approve`, divisionOfficer.token, {});
     expect(res.body.data.approved).toBe(2);
     expect([await stageOf(a), await stageOf(b)]).toEqual(['COEP', 'COEP']);
+  });
+});
+
+describe('the centre\'s bell of the officers\' decisions', () => {
+  type Note = { id: string; kind: string; title: string; body: string; read: boolean; batch: { id: string } | null };
+  const bellOf = async (user: TestPanelUser) => {
+    const res = await get('/manage/notifications', user.token);
+    expect(res.status).toBe(200);
+    return { unread: res.body.meta.unread as number, notes: res.body.data as Note[] };
+  };
+  const batchOf = async () => (await one<{ code: string; name: string }>(`SELECT code, name FROM batches WHERE id = $1`, [batch]))!;
+
+  it('an approval that is not the final one, and a rejection, tell the centre, with the count of forms and the level', async () => {
+    const [a, b] = [await inBatch(), await inBatch()];
+    const { code, name } = await batchOf();
+    expect((await post(`${BASE}/batches/${batch}/approve`, divisionOfficer.token, {})).body.data.approved).toBe(2);
+    expect(await bellOf(auditor)).toEqual({
+      unread: 1,
+      notes: [
+        expect.objectContaining({
+          kind: 'OFFICER_APPROVED',
+          title: `Approved by Divisional Officer — ${code}`,
+          body: `2 forms of batch ${name} were approved by Divisional Officer and sent on for the next approval.`,
+          read: false,
+          batch: expect.objectContaining({ id: batch }),
+        }),
+      ],
+    });
+    expect((await post(`${BASE}/applications/${a}/reject`, coep.token, { reason: 'Photo blurred' })).status).toBe(200);
+    const after = await bellOf(auditor);
+    expect(after.unread).toBe(2);
+    expect(after.notes[0]).toMatchObject({
+      kind: 'OFFICER_REJECTED',
+      title: `Rejected by COEP — ${code}`,
+      body: `1 form of batch ${name} was rejected by COEP and sent back.`,
+      read: false,
+    });
+    /* The Divisional Officer rejecting sends it back to the centre: told too. */
+    expect((await post(`${BASE}/applications/${a}/reject`, divisionOfficer.token, { reason: 'Wrong district' })).status).toBe(200);
+    expect((await bellOf(auditor)).notes[0]).toMatchObject({ kind: 'OFFICER_REJECTED', body: expect.stringContaining('rejected by Divisional Officer') });
+    expect(await stageOf(b)).toBe('COEP');
+  });
+
+  it('a second decision of the same level that day adds to its notification and makes it unread again', async () => {
+    const [a, b] = [await inBatch(), await inBatch()];
+    await post(`${BASE}/applications/${a}/approve`, divisionOfficer.token, {});
+    expect((await post('/manage/notifications/read', auditor.token, {})).body.data).toEqual({ unread: 0 });
+    await post(`${BASE}/applications/${b}/approve`, divisionOfficer.token, {});
+    const bell = await bellOf(auditor);
+    expect(bell.unread).toBe(1);
+    expect(bell.notes).toHaveLength(1);
+    expect(bell.notes[0]).toMatchObject({ kind: 'OFFICER_APPROVED', read: false, body: expect.stringMatching(/^2 forms of batch .* were approved by Divisional Officer/) });
+    /* COEP's approval is another notification: one per level. */
+    await post(`${BASE}/applications/${a}/approve`, coep.token, {});
+    expect((await bellOf(auditor)).notes.map((n) => [n.kind, n.body.replace(/^.* (was|were) /, '')])).toEqual([
+      ['OFFICER_APPROVED', 'approved by COEP and sent on for the next approval.'],
+      ['OFFICER_APPROVED', 'approved by Divisional Officer and sent on for the next approval.'],
+    ]);
+    const stored = await rows<{ kind: string; count: number; by_role: string }>(
+      `SELECT kind, count, by_role FROM panel_notifications WHERE batch_id = $1 ORDER BY by_role`,
+      [batch],
+    );
+    expect(stored).toEqual([
+      { kind: 'OFFICER_APPROVED', count: 1, by_role: 'COEP' },
+      { kind: 'OFFICER_APPROVED', count: 2, by_role: 'Divisional Officer' },
+    ]);
+  });
+
+  it('officers and the Super Admin are told only of the final approval; marking all read leaves the centre\'s unread', async () => {
+    const coepSeer = await makePanelUser({ permissions: ['officer.view', 'officer.coep', 'final_approved.view'] }, { name: 'COEP Seer' });
+    const id = await inBatch();
+    await post(`${BASE}/applications/${id}/approve`, divisionOfficer.token, {});
+    await post(`${BASE}/applications/${id}/reject`, coep.token, { reason: 'Photo blurred' });
+    for (const user of [coepSeer, admin]) {
+      expect(await bellOf(user)).toEqual({ unread: 0, notes: [] });
+      expect((await post('/manage/notifications/read', user.token, {})).body.data).toEqual({ unread: 0 });
+    }
+    expect((await bellOf(auditor)).unread).toBe(2);
+    expect((await rows(`SELECT 1 FROM panel_notification_reads`)).length).toBe(0);
+
+    await put(`${BASE}/chain`, admin.token, { coep: false, headOffice: false });
+    await post(`${BASE}/applications/${id}/approve`, divisionOfficer.token, { reason: 'Checked again' });
+    for (const user of [coepSeer, admin]) {
+      const bell = await bellOf(user);
+      expect([bell.unread, bell.notes.map((n) => n.kind)]).toEqual([1, ['FINAL_APPROVED']]);
+    }
+    expect((await bellOf(auditor)).notes.map((n) => n.kind)).toEqual(['FINAL_APPROVED', 'OFFICER_REJECTED', 'OFFICER_APPROVED']);
+  });
+
+  it('migration 0026 keeps the notifications there are and can run again', async () => {
+    const id = await inBatch();
+    await post(`${BASE}/applications/${id}/approve`, divisionOfficer.token, {});
+    const before = await rows(`SELECT id, kind, count, by_role FROM panel_notifications ORDER BY id`);
+    expect(before).toHaveLength(1);
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { projectRoot } = await import('../../src/config/env');
+    await pool.query(fs.readFileSync(path.join(projectRoot, 'src/db/migrations/0026_centre_notifications.sql'), 'utf8'));
+    expect(await rows(`SELECT id, kind, count, by_role FROM panel_notifications ORDER BY id`)).toEqual(before);
+    await expect(pool.query(`INSERT INTO panel_notifications (kind, centre_id) VALUES ('SOMETHING', $1)`, [centre])).rejects.toThrow(/kind_check/);
   });
 });
 
@@ -257,13 +363,14 @@ describe('the approval chain', () => {
 });
 
 describe('what the centre sees as final approved', () => {
-  /* The centre's bell and its batch: unread notifications, and the batch's final approved count and readiness. */
+  /* The centre's bell and its batch: unread final approvals, and the batch's final approved count and readiness. */
   const centreSees = async () => {
     const bell = await get('/manage/notifications', auditor.token);
+    const finals = (bell.body.data as { kind: string; read: boolean; body: string }[]).filter((n) => n.kind === 'FINAL_APPROVED');
     const b = (await get(`/manage/batches/${batch}`, auditor.token)).body.data;
     return {
-      unread: bell.body.meta.unread,
-      by: bell.body.data[0]?.body ?? null,
+      unread: finals.filter((n) => !n.read).length,
+      by: finals[0]?.body ?? null,
       finalApproved: b.stages.APPROVED,
       ready: b.run.ready,
     };
@@ -278,8 +385,9 @@ describe('what the centre sees as final approved', () => {
     expect(await stageOf(id)).toBe('HEAD_OFFICE');
     expect(await centreSees()).toEqual(nothingFinal);
 
-    /* The Super Admin decides only at their own level, which is off while the Head Office is on. */
-    expect((await post(`${BASE}/applications/${id}/approve`, admin.token, {})).status).toBe(409);
+    /* The Super Admin oversees the forms and decides at no level (403). */
+    const refused = await post(`${BASE}/applications/${id}/approve`, admin.token, {});
+    expect([refused.status, refused.body.message]).toEqual([403, NOT_BY_SUPER]);
     expect(await stageOf(id)).toBe('HEAD_OFFICE');
     expect(await centreSees()).toEqual(nothingFinal);
 
@@ -299,7 +407,7 @@ describe('what the centre sees as final approved', () => {
     expect(await centreSees()).toEqual(nothingFinal);
     /* The Head Officer does not even see it: it has not reached their level. */
     expect((await post(`${BASE}/applications/${id}/approve`, headOfficer.token, {})).status).toBe(404);
-    expect((await post(`${BASE}/applications/${id}/approve`, admin.token, {})).status).toBe(409);
+    expect((await post(`${BASE}/applications/${id}/approve`, admin.token, {})).status).toBe(403);
     expect(await centreSees()).toEqual(nothingFinal);
 
     expect((await post(`${BASE}/applications/${id}/approve`, coep.token, {})).body.data.stage).toBe('APPROVED');

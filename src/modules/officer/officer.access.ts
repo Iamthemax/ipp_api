@@ -143,9 +143,12 @@ export const isOfficer = (user: PanelUser): boolean =>
   );
 
 export function accessOf(user: PanelUser, chain: Chain): OfficerAccess {
-  /* The Super Admin holds every permission: their level comes from the role, never from a permission. */
+  /*
+   * The Super Admin holds every permission but decides at no level: they see every form and decide none (panel/common.ts
+   * notBySuper).
+   */
   const levels: Level[] = user.isSuper
-    ? ['SUPER_ADMIN']
+    ? []
     : (
         [
           ['officer.division', 'DIVISION'],

@@ -18,7 +18,7 @@ const students: { email: string; mobile: string; token: string; id: string; aadh
 
 beforeAll(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN', { name: 'Auditor One' });
+  admin = await makePanelUser('CENTRE', { name: 'Auditor One' });
   viewer = await makePanelUser('VIEWER');
   vi.spyOn(sms, 'sendOtp').mockImplementation(async (mobile: string, otp: string) => {
     codes.set(mobile, otp);
@@ -333,7 +333,9 @@ describe('the program from start to end', () => {
   });
 
   it('a switched-off panel user is out at once', async () => {
-    ok(await request('patch', `/manage/users/${viewer.id}/status`, admin.token).send({ is_active: false }));
+    /* Panel users are the Super Admin's. */
+    const superAdmin = await makePanelUser('ADMIN');
+    ok(await request('patch', `/manage/users/${viewer.id}/status`, superAdmin.token).send({ is_active: false }));
     ok(await request('get', '/manage/me', viewer.token), 401);
   });
 
