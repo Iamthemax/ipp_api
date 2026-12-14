@@ -5,7 +5,7 @@ import { finalShownAs, shownBatch } from '../../program/final-view';
 import { created, ok } from '../../http/respond';
 import { XLSX_MIME } from '../../lib/xlsx';
 import { batchExport } from './batch-export.service';
-import { addMembersBody, batchListQuery, batchParams, batchRunBody, createBatchBody, updateBatchBody } from './batches.schemas';
+import { addMembersBody, batchListQuery, batchParams, batchRunBody, batchStartBody, createBatchBody, updateBatchBody } from './batches.schemas';
 import { addMembers, batch, createBatch, endBatch, listBatches, startBatch, updateBatch } from './batches.service';
 import { disposition, send } from './files.service';
 
@@ -20,13 +20,14 @@ api.get(
   '/manage/batches',
   {
     auth: 'panel', can: 'batches.view',
-    summary: 'The batches, newest first; search by code, name, center or district',
+    summary:
+      'The batches, newest first; search by code, name, center or district; filter by centre, district, technology, delivery mode, status, capacity, where the students are, rejected students, day created and start date',
     returns: 'Batch[], with meta { page, limit, total, totalPages, size: the default batch size }',
     query: batchListQuery,
   },
   async ({ res, query }) => {
-    const { items, meta } = await listBatches(query, panelOf(res));
     const as = await finalShownAs(panelOf(res));
+    const { items, meta } = await listBatches(query, panelOf(res), as);
     ok(res, items.map((b) => shownBatch(b, as)), undefined, meta);
   },
 );
@@ -102,11 +103,11 @@ api.post(
     auth: 'panel', can: 'batches.run', scope: { batch: 'id' },
     limited: true,
     summary:
-      'Starts the batch at the given date and time, once every student in it now is final approved, however many of its size that is (409 says why not); the e-mail and password of the signed-in user confirm it (422 when wrong)',
+      "Starts the batch now with its From and To dates (start_date today or later, end_date after it: they become the batch's dates), once every student in it now is final approved, however many of its size that is (409 says why not); the e-mail and password of the signed-in user confirm it (422 when wrong)",
     returns: 'BatchDetail',
     params: batchParams,
     notFound: NOT_FOUND,
-    body: batchRunBody,
+    body: batchStartBody,
   },
   async ({ req, res, params, body }) => ok(res, await shown(res, await startBatch(req, panelOf(res), params.id, body)), 'Batch started'),
 );

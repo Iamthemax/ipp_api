@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { one, pool, rows } from '../../src/db/pool';
 import { closeDatabase, resetDatabase } from '../helpers/db';
 import { DETAILS_LOCKED } from '../../src/modules/panel/batches.service';
+import { finalLevel, readChain } from '../../src/program/chain';
 import {
   districtId,
   makeAccount,
@@ -621,6 +622,118 @@ describe('GET /manage/batches', () => {
     ]);
     await pool.query(`UPDATE batches SET deleted_at = now() WHERE id = $1`, [newer]);
     expect(await found('')).toEqual(['Zeta']);
+  });
+
+  it('filters by centre, district, technology, mode, status, capacity, where the students are, rejections and days', async () => {
+    const pune = await makeCentre({ name: 'Pune Center', code: 'PC-9', district: 'PUN' });
+    /* 2 of 2 final approved: ready to start, complete. */
+    const ready = await makeBatch({ centre, by: admin, name: 'Ready', size: 2 });
+    /* 1 with the Divisional Officer, 1 rejected (back with the Auditor), 1 place free. */
+    const sentBack = await makeBatch({ centre, by: admin, name: 'Waiting', size: 3 });
+    const ongoing = await makeBatch({ centre: pune, by: admin, name: 'Ongoing', district: 'PUN', size: 1 });
+    const ended = await makeBatch({ centre: pune, by: admin, name: 'Ended', district: 'PUN', size: 1 });
+    /* No students: not started, incomplete. */
+    await makeBatch({ centre, by: admin, name: 'Empty', size: 1 });
+    await makeApplication('APPROVED', { centre, by: admin, batch: ready });
+    await makeApplication('APPROVED', { centre, by: admin, batch: ready });
+    await makeApplication('DIVISION', { centre, by: admin, batch: sentBack });
+    await makeApplication('RETURNED', { centre, by: admin, batch: sentBack });
+    await makeApplication('APPROVED', { centre: pune, by: admin, batch: ongoing });
+    await makeApplication('APPROVED', { centre: pune, by: admin, batch: ended });
+    const [t01, t02] = [await optionId('TECHNOLOGY', 'T01'), await optionId('TECHNOLOGY', 'T02')];
+    await pool.query(
+      `UPDATE batches SET technology_id = $2, delivery_mode = 'ONLINE', start_date = '2026-12-20', created_at = '2026-11-01T10:00:00+05:30' WHERE id = $1`,
+      [ready, t01],
+    );
+    /* 23:30 on 10 November where the program is run (18:00 UTC): still that day. */
+    await pool.query(
+      `UPDATE batches SET technology_id = $2, delivery_mode = 'BLENDED', start_date = '2027-01-05', created_at = '2026-11-10T23:30:00+05:30' WHERE id = $1`,
+      [sentBack, t02],
+    );
+    await pool.query(`UPDATE batches SET start_date = '2026-12-01', started_at = now() - interval '2 days' WHERE id = $1`, [ongoing]);
+    await pool.query(`UPDATE batches SET started_at = now() - interval '3 days', ended_at = now() WHERE id = $1`, [ended]);
+
+    const found = async (q: string, token = admin.token) => {
+      const res = await get(`/manage/batches?${q}`, token);
+      expect(res.status).toBe(200);
+      return (res.body.data as { name: string }[]).map((b) => b.name);
+    };
+    expect(await found('')).toEqual(['Empty', 'Ended', 'Ongoing', 'Waiting', 'Ready']);
+    expect(await found(`centre_id=${pune}`)).toEqual(['Ended', 'Ongoing']);
+    expect(await found(`district_id=${await districtId('PUN')}`)).toEqual(['Ended', 'Ongoing']);
+    expect(await found(`technology_id=${t01}`)).toEqual(['Ready']);
+    expect(await found(`technology_id=${t02}`)).toEqual(['Waiting']);
+    expect(await found('delivery_mode=ONLINE')).toEqual(['Ready']);
+    expect(await found('delivery_mode=OFFLINE')).toEqual(['Empty', 'Ended', 'Ongoing']);
+    expect(await found('status=READY')).toEqual(['Ready']);
+    expect(await found('status=NOT_STARTED')).toEqual(['Empty', 'Waiting']);
+    expect(await found('status=ONGOING')).toEqual(['Ongoing']);
+    expect(await found('status=ENDED')).toEqual(['Ended']);
+    expect(await found('capacity=COMPLETE')).toEqual(['Ended', 'Ongoing', 'Ready']);
+    expect(await found('capacity=NOT_FULL')).toEqual(['Empty', 'Waiting']);
+    /* At least one of its students there now. */
+    expect(await found('place=DIVISION')).toEqual(['Waiting']);
+    expect(await found('place=AUDITOR')).toEqual(['Waiting']);
+    expect(await found('place=APPROVED')).toEqual(['Ended', 'Ongoing', 'Ready']);
+    expect(await found('place=COEP')).toEqual([]);
+    expect(await found('rejected=YES')).toEqual(['Waiting']);
+    expect(await found('rejected=NO')).toEqual(['Empty', 'Ended', 'Ongoing', 'Ready']);
+    /* Both days included, where the program is run. */
+    expect(await found('created_from=2026-11-01&created_to=2026-11-10')).toEqual(['Waiting', 'Ready']);
+    expect(await found('created_to=2026-11-09')).toEqual(['Ready']);
+    expect(await found('created_from=2026-11-11')).toEqual(['Empty', 'Ended', 'Ongoing']);
+    /* Its start date; a batch without one matches no range. */
+    expect(await found('start_from=2026-12-01&start_to=2026-12-20')).toEqual(['Ongoing', 'Ready']);
+    expect(await found('start_from=2027-01-01')).toEqual(['Waiting']);
+    expect(await found('start_to=2026-12-01')).toEqual(['Ongoing']);
+    /* Together, with the search and the sort. */
+    expect(await found(`centre_id=${centre}&status=NOT_STARTED&rejected=NO`)).toEqual(['Empty']);
+    expect(await found('capacity=COMPLETE&search=e&sortBy=name&sortOrder=ASC')).toEqual(['Ended', 'Ongoing', 'Ready']);
+    /* A blank value is none. */
+    expect(await found('centre_id=&status=&place=&created_from=')).toHaveLength(5);
+
+    expect(
+      fieldsOf(
+        await get(
+          '/manage/batches?centre_id=x&district_id=x&technology_id=x&delivery_mode=x&status=x&capacity=x&place=x&rejected=x&created_from=2026-13-01&created_to=x&start_from=x&start_to=2026-02-30',
+          admin.token,
+        ),
+      ),
+    ).toEqual([
+      'query.capacity',
+      'query.centre_id',
+      'query.created_from',
+      'query.created_to',
+      'query.delivery_mode',
+      'query.district_id',
+      'query.place',
+      'query.rejected',
+      'query.start_from',
+      'query.start_to',
+      'query.status',
+      'query.technology_id',
+    ]);
+    expect(fieldsOf(await get('/manage/batches?created_from=2026-11-10&created_to=2026-11-09', admin.token))).toEqual(['query.created_to']);
+    expect(fieldsOf(await get('/manage/batches?start_from=2026-12-20&start_to=2026-12-01', admin.token))).toEqual(['query.start_to']);
+    /* The same day for both is fine. */
+    expect(await found('start_from=2026-12-20&start_to=2026-12-20')).toEqual(['Ready']);
+
+    /* A login of other centres finds none of them, whatever it asks for. */
+    const other = await makePanelUser('CENTRE', { centres: [await makeCentre({ name: 'Satara Center', code: 'SC-1' })] });
+    expect(await found(`centre_id=${pune}`, other.token)).toEqual([]);
+    expect(await found('status=READY', other.token)).toEqual([]);
+
+    /*
+     * A login that does not see final approval: no "Final approved" stage, the final approved are with the last officer level
+     * that is on, as the list shows them; asked for Final approved, it finds them there.
+     */
+    const last = finalLevel(await readChain());
+    const blind = await makePanelUser({ permissions: ['batches.view'] });
+    expect(await found(`place=${last}`, blind.token)).toEqual(['Ended', 'Ongoing', 'Ready']);
+    expect(await found('place=APPROVED', blind.token)).toEqual(['Ended', 'Ongoing', 'Ready']);
+    expect(await found('place=DIVISION', blind.token)).toEqual(['Waiting']);
+    /* One who sees it finds them apart. */
+    expect(await found(`place=${last}`)).toEqual([]);
   });
 
   it('answers 404 for an unknown, malformed or deleted batch', async () => {

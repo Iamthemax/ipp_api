@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { pool, rows } from '../../src/db/pool';
 import { closeDatabase, resetDatabase } from '../helpers/db';
+import { today } from '../../src/lib/dates';
 import { districtId, makeApplication, makeBatch, makeCentre, makePanelUser, PASSWORD, type TestPanelUser } from '../helpers/factory';
 import { applicationRow, audits, get, post, setBatchSize, setStage, UNKNOWN_ID } from './helpers';
 
@@ -23,7 +24,7 @@ afterAll(closeDatabase);
 const batchOf = async (id: string) => (await get(`/manage/batches/${id}`, admin.token)).body.data;
 const add = (id: string, ids: string[], token = admin.token) => post(`/manage/batches/${id}/members`, token, { ids });
 const start = (id: string) =>
-  post(`/manage/batches/${id}/start`, admin.token, { email: admin.email, password: PASSWORD, at: new Date().toISOString() });
+  post(`/manage/batches/${id}/start`, admin.token, { email: admin.email, password: PASSWORD, start_date: today(), end_date: '2099-12-31' });
 const waiting = () => makeApplication('BATCH', { centre, by: admin });
 const outbox = () => rows<{ kind: string; batch_id: string; application_id: string | null }>(`SELECT kind, batch_id, application_id FROM link_outbox ORDER BY seq`);
 

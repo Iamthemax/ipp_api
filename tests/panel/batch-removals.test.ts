@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { one, pool, rows } from '../../src/db/pool';
 import { NOT_BY_SUPER_BATCH, RECORDS_OFF } from '../../src/modules/panel/batch-removals.service';
 import { closeDatabase, resetDatabase } from '../helpers/db';
+import { today } from '../../src/lib/dates';
 import { makeApplication, makeBatch, makeCentre, makePanelUser, PASSWORD, type TestPanelUser } from '../helpers/factory';
 import { applicationRow, audits, detailsOf, get, post, put, setStage, UNKNOWN_ID } from './helpers';
 
@@ -61,7 +62,8 @@ describe('Remove from batch', () => {
     const started = await post(`/manage/batches/${b}/start`, auditor.token, {
       email: auditor.email,
       password: PASSWORD,
-      at: new Date().toISOString(),
+      start_date: today(),
+      end_date: '2099-12-31',
     });
     expect(started.status).toBe(200);
   });

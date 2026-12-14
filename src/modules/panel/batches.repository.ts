@@ -1,5 +1,7 @@
 import { centreSql, type Centres } from '../../program/scope';
+import { env } from '../../config/env';
 import { one, pool, rows, type Db } from '../../db/pool';
+import type { FinalShownAs } from '../../program/final-view';
 import { contains, offset } from '../../lib/paging';
 import { APPROVAL_COLUMNS, APPROVAL_JOINS, type ApprovalRow } from '../../program/approval';
 import type { ApprovalStage, DeliveryMode } from '../../program/constants';
@@ -56,14 +58,57 @@ const SELECT = `SELECT b.id, b.code, b.name, b.centre_id, c.name AS centre_name,
     b.started_at, su.name AS started_by, b.ended_at, eu.name AS ended_by
   ${FROM}`;
 
-/* The batches of the user's centres (program/scope.ts). */
-export async function findBatches(q: BatchListQuery, centres: Centres): Promise<{ items: BatchRow[]; total: number }> {
+/* The students in the batch now, and the last move of one (its rejection: sent back to the Auditor). */
+const MEMBERS = `FROM applications p WHERE p.batch_id = b.id AND p.deleted_at IS NULL`;
+const LAST_MOVE = `(SELECT e.action FROM approval_events e WHERE e.application_id = p.id AND e.cleared_at IS NULL
+                    ORDER BY e.seq DESC LIMIT 1)`;
+/* Every student in it now is final approved (at least one): it may start (batches.service.ts runDto). */
+const ALL_APPROVED = `(EXISTS (SELECT 1 ${MEMBERS}) AND NOT EXISTS (SELECT 1 ${MEMBERS} AND p.approval_stage IS DISTINCT FROM 'APPROVED'))`;
+const STATUS_SQL: Record<NonNullable<BatchListQuery['status']>, string> = {
+  NOT_STARTED: `b.started_at IS NULL AND b.ended_at IS NULL AND NOT ${ALL_APPROVED}`,
+  READY: `b.started_at IS NULL AND b.ended_at IS NULL AND ${ALL_APPROVED}`,
+  ONGOING: `b.started_at IS NOT NULL AND b.ended_at IS NULL`,
+  ENDED: `b.ended_at IS NOT NULL`,
+};
+
+/*
+ * The batches of the user's centres (program/scope.ts), searched and filtered (batches.schemas.ts batchListQuery). `as` = what
+ * final approval is shown as to the user (program/final-view.ts): one who does not see it finds the final approved with the
+ * last officer level, as the list shows them.
+ */
+export async function findBatches(
+  q: BatchListQuery,
+  centres: Centres,
+  as: FinalShownAs = 'APPROVED',
+): Promise<{ items: BatchRow[]; total: number }> {
   const params: unknown[] = [];
+  const add = (v: unknown) => `$${params.push(v)}`;
   let where = centreSql(centres, 'b.centre_id', params);
   if (q.search) {
-    const n = `$${params.push(contains(q.search))}`;
+    const n = add(contains(q.search));
     where += ` AND (b.name ILIKE ${n} OR b.code ILIKE ${n} OR c.name ILIKE ${n} OR c.code ILIKE ${n} OR d.name ILIKE ${n})`;
   }
+  if (q.centre_id) where += ` AND b.centre_id = ${add(q.centre_id)}`;
+  if (q.district_id) where += ` AND b.district_id = ${add(q.district_id)}`;
+  if (q.technology_id) where += ` AND b.technology_id = ${add(q.technology_id)}`;
+  if (q.delivery_mode) where += ` AND b.delivery_mode = ${add(q.delivery_mode)}`;
+  if (q.status) where += ` AND ${STATUS_SQL[q.status]}`;
+  if (q.capacity) where += ` AND (SELECT count(*) ${MEMBERS}) ${q.capacity === 'COMPLETE' ? '>=' : '<'} b.size`;
+  if (q.place) {
+    /* Not shown final approval: "Final approved" is not a choice, and the last officer level holds them too. */
+    const folded = as !== 'APPROVED' && (q.place === as || q.place === 'APPROVED');
+    const places = folded ? [as, 'APPROVED'] : [q.place];
+    where += ` AND EXISTS (SELECT 1 ${MEMBERS} AND coalesce(p.approval_stage, 'AUDITOR') = ANY(${add(places)}::text[]))`;
+  }
+  if (q.rejected) where += ` AND ${q.rejected === 'YES' ? '' : 'NOT '}EXISTS (SELECT 1 ${MEMBERS} AND ${LAST_MOVE} = 'REJECT')`;
+  /* From the start of the first day to the end of the last one, where the program is run. */
+  if (q.created_from || q.created_to) {
+    const zone = add(env.APP_TIMEZONE);
+    if (q.created_from) where += ` AND b.created_at >= (${add(q.created_from)}::date)::timestamp AT TIME ZONE ${zone}`;
+    if (q.created_to) where += ` AND b.created_at < (${add(q.created_to)}::date + 1)::timestamp AT TIME ZONE ${zone}`;
+  }
+  if (q.start_from) where += ` AND b.start_date >= ${add(q.start_from)}::date`;
+  if (q.start_to) where += ` AND b.start_date <= ${add(q.start_to)}::date`;
   const order = `${q.sortBy === 'name' ? 'lower(b.name)' : 'b.created_at'} ${q.sortOrder === 'ASC' ? 'ASC' : 'DESC'}, b.id`;
   const pageParams = [...params];
   const limit = `LIMIT $${pageParams.push(q.limit)} OFFSET $${pageParams.push(offset(q))}`;
