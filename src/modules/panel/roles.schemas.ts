@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import { content, uuid } from '../../lib/text';
-import { isPermission } from '../../program/permissions';
+import { isPermission, isRetiredPermission } from '../../program/permissions';
 
+/*
+ * A retired key is dropped, not refused: a role saved before it was retired (as on live) still has it stored, and the panel
+ * sends the role's list back. Saving the role so leaves its row out; it gave nothing anyway. Any other unknown key is refused.
+ */
 const permissions = z
-  .array(z.string().refine(isPermission, 'Unknown permission'), { invalid_type_error: 'Permissions must be a list' })
+  .array(z.string().refine((k) => isPermission(k) || isRetiredPermission(k), 'Unknown permission'), {
+    invalid_type_error: 'Permissions must be a list',
+  })
   .max(200)
-  .transform((a) => [...new Set(a)]);
+  .transform((a) => [...new Set(a.filter((k) => !isRetiredPermission(k)))]);
 
 const fields = {
   name: content('Role name', 80, 2),

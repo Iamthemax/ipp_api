@@ -163,8 +163,12 @@ export const PERMISSIONS: readonly Permission[] = PERMISSION_MODULES.flatMap((m)
 );
 const KNOWN = new Set<string>(PERMISSIONS);
 export const isPermission = (key: string): key is Permission => KNOWN.has(key);
-/* Permissions taken out of the panel: rows of them may still be stored (live roles, fresh-data.json), and are ignored. */
+/*
+ * Permissions taken out of the panel: rows of them may still be stored (live roles), and are ignored. Saving a role or user
+ * drops them (roles.schemas.ts, users.schemas.ts).
+ */
 export const RETIRED_PERMISSIONS: readonly string[] = ['approval.return'];
+export const isRetiredPermission = (key: string) => RETIRED_PERMISSIONS.includes(key);
 
 /*
  * A user's permissions: the role's, with the user's own grants added and denials taken away (a denial wins). Keys no longer

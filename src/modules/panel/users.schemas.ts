@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { content, email, mobileNumber, normaliseMobile, password, uuid } from '../../lib/text';
-import { isPermission } from '../../program/permissions';
+import { isPermission, isRetiredPermission } from '../../program/permissions';
 
 /*
  * Sign-in with the e-mail or the username. `email` is the name the panel has always sent it under; `login` is either. An
@@ -33,19 +33,20 @@ const centreIds = z
   .max(500, 'At most 500 centres')
   .transform((a) => [...new Set(a.map((id) => id.toLowerCase()))]);
 
-/* The user's own grants (allowed) and denials (not allowed), over the role's permissions. */
+/* The user's own grants (allowed) and denials (not allowed), over the role's permissions. A retired key is dropped, as for roles. */
 const overrides = z
   .array(
     z
       .object({
-        permission: z.string().refine(isPermission, 'Unknown permission'),
+        permission: z.string().refine((k) => isPermission(k) || isRetiredPermission(k), 'Unknown permission'),
         allowed: z.boolean({ required_error: 'allowed is required', invalid_type_error: 'allowed must be true or false' }),
       })
       .strict(),
     { invalid_type_error: 'Permissions must be a list' },
   )
   .max(200)
-  .refine((a) => new Set(a.map((o) => o.permission)).size === a.length, 'Each permission may be listed only once');
+  .refine((a) => new Set(a.map((o) => o.permission)).size === a.length, 'Each permission may be listed only once')
+  .transform((a) => a.filter((o) => !isRetiredPermission(o.permission)));
 
 const fields = {
   name: content('Name', 150, 2),
