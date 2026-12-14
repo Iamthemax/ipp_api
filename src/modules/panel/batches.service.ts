@@ -4,6 +4,7 @@ import { DatabaseError } from 'pg';
 import { one, pool, rows, transaction, type Db } from '../../db/pool';
 import type { PanelUser } from '../../http/auth';
 import { AppError, ERROR_CODES } from '../../http/errors';
+import { today } from '../../lib/dates';
 import { pageMeta } from '../../lib/paging';
 import { approvalDto, batchProgress, recordMove, type BatchProgress } from '../../program/approval';
 import { allVerified } from '../../program/document-checks';
@@ -21,7 +22,8 @@ import {
   type BatchRow,
   type CandidateRow,
 } from './batches.repository';
-import type { BatchListQuery, BatchRunBody, CreateBatchBody, UpdateBatchBody } from './batches.schemas';
+import type { FinalShownAs } from '../../program/final-view';
+import type { BatchListQuery, BatchRunBody, BatchStartBody, CreateBatchBody, UpdateBatchBody } from './batches.schemas';
 import { actor, people } from './common';
 import { confirmIdentity } from './users.service';
 
@@ -129,8 +131,8 @@ async function batchDtos(list: BatchRow[], db: Db) {
 }
 
 /* Every batch, newest first; search by its code or name, its center or its district. */
-export async function listBatches(q: BatchListQuery, user: PanelUser) {
-  const { items, total } = await findBatches(q, user.centres);
+export async function listBatches(q: BatchListQuery, user: PanelUser, as: FinalShownAs = 'APPROVED') {
+  const { items, total } = await findBatches(q, user.centres, as);
   return { items: await batchDtos(items, pool), meta: pageMeta(q, total) };
 }
 
@@ -431,40 +433,71 @@ export async function addMembers(req: Request, user: PanelUser, id: string, ids:
 const CLOCK_SLACK_MS = 5 * 60_000;
 
 /*
- * Starts or ends a batch, at the date and time the Auditor gives, after they confirmed their e-mail and password. A batch
- * starts once every student in it now is finally approved, however many of its size that is, and only once; it ends once, after it started. Each is kept in
- * batch_runs, audited, and sent to Sarthi with the batch (BATCH_UPDATE).
+ * Starts a batch, after the Auditor confirmed their e-mail and password, with its From and To dates (start_date, end_date:
+ * today or later where the program is run, the To date after it). A batch starts once every student in it now is finally
+ * approved, however many of its size that is, and only once; it starts now (started_at, the START of batch_runs), and its
+ * dates become the ones given, whatever they were. Audited with the dates it had before.
  */
-async function runBatch(req: Request, user: PanelUser, id: string, body: BatchRunBody, action: 'START' | 'END') {
+export async function startBatch(req: Request, user: PanelUser, id: string, body: BatchStartBody) {
   await confirmIdentity(user, body.email, body.password);
-  const at = new Date(body.at);
-  if (at.getTime() > Date.now() + CLOCK_SLACK_MS)
-    throw invalid('at', action === 'START' ? 'The start cannot be in the future.' : 'The end cannot be in the future.');
-  const saved = await transaction(async (db) => {
+  if (body.start_date < today()) throw invalid('start_date', 'The start date cannot be before today.');
+  return transaction(async (db) => {
     if (!(await lockBatch(id, db))) throw AppError.notFound('Batch not found');
     const b = (await findBatch(id, db))!;
-    if (action === 'START') {
-      if (b.started_at) throw AppError.conflict('This batch has already started.');
-      /* Every student in it now final approved; its size does not count. */
-      const reason = notReady(b, (await batchProgress([id], db)).get(id)!);
-      if (reason) throw AppError.conflict(reason);
-      if (at < b.created_at) throw invalid('at', 'The start cannot be before the batch was created.');
-      await db.query(`UPDATE batches SET started_at = $2, started_by = $3 WHERE id = $1`, [id, at, user.id]);
-    } else {
-      if (!b.started_at) throw AppError.conflict('This batch has not started yet.');
-      if (b.ended_at) throw AppError.conflict('This batch has already ended.');
-      if (at < b.started_at) throw invalid('at', 'The end cannot be before the batch started.');
-      await db.query(`UPDATE batches SET ended_at = $2, ended_by = $3 WHERE id = $1`, [id, at, user.id]);
-    }
-    await db.query(`INSERT INTO batch_runs (batch_id, action, at, panel_user_id, actor_name) VALUES ($1, $2, $3, $4, $5)`, [
+    if (b.started_at) throw AppError.conflict('This batch has already started.');
+    /* Every student in it now final approved; its size does not count. */
+    const reason = notReady(b, (await batchProgress([id], db)).get(id)!);
+    if (reason) throw AppError.conflict(reason);
+    const started = await one<{ at: Date }>(
+      `UPDATE batches SET started_at = now(), started_by = $2, start_date = $3, end_date = $4 WHERE id = $1 RETURNING started_at AS at`,
+      [id, user.id, body.start_date, body.end_date],
+      db,
+    );
+    await db.query(`INSERT INTO batch_runs (batch_id, action, at, panel_user_id, actor_name) VALUES ($1, 'START', $2, $3, $4)`, [
       id,
-      action,
+      started!.at,
+      user.id,
+      user.name,
+    ]);
+    await audit.inTx(db, req, {
+      action: 'edp.batch.start',
+      resource: 'batch',
+      resourceId: id,
+      actor: actor(user),
+      details: {
+        at: started!.at.toISOString(),
+        start_date: body.start_date,
+        end_date: body.end_date,
+        before: { start_date: b.start_date, end_date: b.end_date },
+      },
+    });
+    return batch(id, db);
+  });
+}
+
+/*
+ * Ends an ongoing batch, at the date and time the Auditor gives (not in the future, not before it started), after they
+ * confirmed their e-mail and password; only once. Kept in batch_runs and audited.
+ */
+export async function endBatch(req: Request, user: PanelUser, id: string, body: BatchRunBody) {
+  await confirmIdentity(user, body.email, body.password);
+  const at = new Date(body.at);
+  if (at.getTime() > Date.now() + CLOCK_SLACK_MS) throw invalid('at', 'The end cannot be in the future.');
+  return transaction(async (db) => {
+    if (!(await lockBatch(id, db))) throw AppError.notFound('Batch not found');
+    const b = (await findBatch(id, db))!;
+    if (!b.started_at) throw AppError.conflict('This batch has not started yet.');
+    if (b.ended_at) throw AppError.conflict('This batch has already ended.');
+    if (at < b.started_at) throw invalid('at', 'The end cannot be before the batch started.');
+    await db.query(`UPDATE batches SET ended_at = $2, ended_by = $3 WHERE id = $1`, [id, at, user.id]);
+    await db.query(`INSERT INTO batch_runs (batch_id, action, at, panel_user_id, actor_name) VALUES ($1, 'END', $2, $3, $4)`, [
+      id,
       at,
       user.id,
       user.name,
     ]);
     await audit.inTx(db, req, {
-      action: action === 'START' ? 'edp.batch.start' : 'edp.batch.end',
+      action: 'edp.batch.end',
       resource: 'batch',
       resourceId: id,
       actor: actor(user),
@@ -472,9 +505,4 @@ async function runBatch(req: Request, user: PanelUser, id: string, body: BatchRu
     });
     return batch(id, db);
   });
-  return saved;
 }
-
-export const startBatch = (req: Request, user: PanelUser, id: string, body: BatchRunBody) =>
-  runBatch(req, user, id, body, 'START');
-export const endBatch = (req: Request, user: PanelUser, id: string, body: BatchRunBody) => runBatch(req, user, id, body, 'END');

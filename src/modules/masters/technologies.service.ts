@@ -2,8 +2,8 @@ import { one, pool, rows, transaction, type Db } from '../../db/pool';
 import { AppError } from '../../http/errors';
 import { centreSql, type Centres } from '../../program/scope';
 import { orConflict, record, type By } from './common.service';
-import { insertTechnology, lockTechnologies } from './options.service';
-import type { CentreTechnologiesBody, NewCentreTechnologyBody } from './technologies.schemas';
+import { assertNameFreeInCentres, insertTechnology, lockTechnologies } from './options.service';
+import type { CentreTechnologiesBody, NewCentreTechnologyBody, RenameTechnologyBody } from './technologies.schemas';
 
 /*
  * Technologies are centre-wise: a centre offers the active technologies ticked for it (centre_technologies.is_active), and a
@@ -38,10 +38,11 @@ function centres(db: Db, scope: Centres, centreId: string | null) {
 }
 
 /*
- * The technologies a user may give a centre: every one (not deleted) for a user of every centre; otherwise those one of their
- * centres has, so an auditor never takes a technology of another centre (a new one they add themselves). null = every one.
+ * The technologies of the user's centres (not deleted, ticked or not): every one for a user of every centre (null). What a
+ * user of some centres may give a centre (a new one they add themselves) and the only ones they see anywhere: the list of
+ * Masters → Technologies (GET /manage/masters/TECHNOLOGY) and the Technology filter of the student lists.
  */
-async function choices(db: Db, scope: Centres): Promise<string[] | null> {
+export async function technologyCodesOf(scope: Centres, db: Db = pool): Promise<string[] | null> {
   if (scope === null) return null;
   const params: unknown[] = [];
   const found = await rows<{ code: string }>(
@@ -61,11 +62,14 @@ const lockCentre = async (db: Db, centreId: string) => {
 
 /* A centre never has two technologies of the same name (any capitals); two centres may (each its own technology). */
 const sameNameText = (centre: string, name: string) => `${centre} already has a technology named "${name}".`;
+export const TECHNOLOGY_NOT_FOUND = 'Technology not found in this centre';
+export const SHARED_TECHNOLOGY =
+  'This technology is also given to a centre that is not yours: only the Super Admin can rename it (Masters → Technologies).';
 
 export const technologiesService = {
   /* The user's centres, A to Z, and the technologies they may give them (null = every one). */
   async list(scope: Centres) {
-    return { items: await centres(pool, scope, null), choices: await choices(pool, scope) };
+    return { items: await centres(pool, scope, null), choices: await technologyCodesOf(scope) };
   },
 
   /*
@@ -83,7 +87,7 @@ export const technologiesService = {
       );
       if (options.length !== body.codes.length)
         throw AppError.validation([{ field: 'body.codes', message: 'Choose technologies of the Technology master only' }]);
-      const allowed = await choices(db, scope);
+      const allowed = await technologyCodesOf(scope, db);
       if (allowed && options.some((o) => !allowed.includes(o.code)))
         throw AppError.validation([
           { field: 'body.codes', message: 'Choose technologies your centres offer, or add a new one with Add technology' },
@@ -135,5 +139,46 @@ export const technologiesService = {
         return { centre: (await centres(db, null, centreId))[0]!, code: option.code, new: true };
       }),
     );
+  },
+
+  /*
+   * Renames a technology of the centre (ticked or not): its English and Marathi names only. Its code and id never change, so
+   * every form, batch and record that holds it shows the new name. A user of some centres renames only a technology none but
+   * their centres have (409 otherwise, so a centre never changes what another centre shows); the Super Admin any. One centre
+   * never has two of the same name. The route checked the centre is the user's.
+   */
+  rename(who: By, scope: Centres, centreId: string, code: string, body: RenameTechnologyBody) {
+    return transaction(async (db) => {
+      await lockCentre(db, centreId);
+      await lockTechnologies(db);
+      const t = await one<{ id: string; code: string; name_en: string; name_mr: string | null }>(
+        `SELECT o.id, o.code, o.name_en, o.name_mr FROM centre_technologies t
+         JOIN program_options o ON o.id = t.option_id AND o.kind = 'TECHNOLOGY' AND o.deleted_at IS NULL
+         WHERE t.centre_id = $1 AND upper(o.code) = $2`,
+        [centreId, code],
+        db,
+      );
+      if (!t) throw AppError.notFound(TECHNOLOGY_NOT_FOUND);
+      if (scope) {
+        const elsewhere = await one(
+          'SELECT 1 FROM centre_technologies WHERE option_id = $1 AND NOT (centre_id = ANY($2::uuid[])) LIMIT 1',
+          [t.id, [...scope]],
+          db,
+        );
+        if (elsewhere) throw AppError.conflict(SHARED_TECHNOLOGY);
+      }
+      await assertNameFreeInCentres(db, t.id, body.name_en);
+      const after = { name_en: body.name_en, name_mr: body.name_mr === undefined ? t.name_mr : body.name_mr };
+      if (after.name_en !== t.name_en || after.name_mr !== t.name_mr) {
+        await db.query('UPDATE program_options SET name_en = $2, name_mr = $3 WHERE id = $1', [t.id, after.name_en, after.name_mr]);
+        await record(db, who, 'edp.master.centre_technology_rename', 'program_options', t.id, {
+          centre_id: centreId,
+          code: t.code,
+          before: { name_en: t.name_en, name_mr: t.name_mr },
+          after,
+        });
+      }
+      return { centre: (await centres(db, null, centreId))[0]!, code: t.code, ...after };
+    });
   },
 };
