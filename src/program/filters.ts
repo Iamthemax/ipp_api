@@ -17,6 +17,19 @@ const day = (message: string) =>
   z.preprocess(blankAsMissing, z.string({ invalid_type_error: message }).trim().refine(isDate, message).optional());
 /* The form's "Is Candidate Disability Above 40% ?" answer (DISABILITY_ABOVE_40): Yes or No. */
 export const disabilityAnswer = z.enum(YES_NO, { errorMap: () => ({ message: 'Choose Yes or No for Disability Above 40%' }) });
+/*
+ * The form's Educational Status as it keeps it: the code of the choice (Masters → Dropdown lists → EDUCATIONAL_STATUS). The
+ * Centre Auditor's dashboard offers these three, a fixed list; a form whose answer is none of them matches none.
+ */
+export const EDUCATIONAL_STATUSES = ['Third Year', 'Final Year', 'Completed'] as const;
+export type EducationalStatus = (typeof EDUCATIONAL_STATUSES)[number];
+export const educationalStatus = z.preprocess(
+  blankAsMissing,
+  z.enum(EDUCATIONAL_STATUSES, { errorMap: () => ({ message: 'Choose Third Year, Final Year or Completed' }) }).optional(),
+);
+/* The condition on applications `p` (with AND), its value added to `params`; '' when not filtered. */
+export const educationalStatusSql = (status: EducationalStatus | undefined, params: unknown[]) =>
+  status ? ` AND p.data ->> 'educational_status' = $${params.push(status)}` : '';
 export const studentFilterFields = {
   name: z.preprocess(blankAsMissing, z.string().trim().max(100, 'Name must be at most 100 characters').optional()),
   mobile: z.preprocess(
@@ -32,6 +45,7 @@ export const studentFilterFields = {
   technology_id: z.preprocess(blankAsMissing, uuid('Technology').optional()),
   gender_id: z.preprocess(blankAsMissing, uuid('Gender').optional()),
   disability: z.preprocess(blankAsMissing, disabilityAnswer.optional()),
+  educational_status: educationalStatus,
   centre_id: z.preprocess(blankAsMissing, uuid('Centre').optional()),
   documents: z.preprocess(blankAsMissing, checkState.optional()),
   final: z.preprocess(blankAsMissing, checkState.optional()),
@@ -105,6 +119,7 @@ export function filterSql(q: StudentFilters, params: unknown[]): string {
     where += ` AND p.data ->> 'gender' = (SELECT o.code FROM program_options o WHERE o.id = ${add(q.gender_id)} AND o.kind = 'GENDER')`;
   /* The form keeps "Is Candidate Disability Above 40% ?" as Yes or No; a form without an answer matches neither. */
   if (q.disability) where += ` AND p.data ->> '${DISABILITY_ABOVE_40}' = ${add(q.disability)}`;
+  where += educationalStatusSql(q.educational_status, params);
   /* The student's centre: the form's Center Name, or the one the student was given (student_accounts.centre_id). */
   if (q.centre_id) where += ` AND a.centre_id = ${add(q.centre_id)}`;
   if (q.documents) where += ` AND p.documents_verified_at IS ${q.documents === 'VERIFIED' ? 'NOT NULL' : 'NULL'}`;

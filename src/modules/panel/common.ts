@@ -140,6 +140,17 @@ export const formOf = (p: Application | null, program: Program): Form => storedF
 export const aadhaarOf = (p: Application | null): string => (p?.aadhaar_enc ? decryptAadhaar(p.aadhaar_enc) : '');
 /* As it is shown: of a submitted form by its stored last digits, of a draft by the number typed so far. */
 export const aadhaarMasked = (p: Application | null): string | null => maskAadhaar(p?.aadhaar_last4 ?? aadhaarOf(p).slice(-4));
+/*
+ * In the export files (Excel and PDF) only: the number in full, as decided for every export of the panel and of the officers.
+ * The screens keep showing it masked. null when none is stored; masked if it cannot be read (the file is still made).
+ */
+export function aadhaarForExport(p: Application | null): string | null {
+  try {
+    return aadhaarOf(p) || null;
+  } catch {
+    return maskAadhaar(p?.aadhaar_last4 ?? null);
+  }
+}
 
 /* The name of a candidate's documents: after the form, or the account until the form has a name; DRAFT_… before submission. */
 export const folderOf = (p: Application | null, form: Form, account: Pick<Account, 'first_name' | 'last_name'>) =>

@@ -7,12 +7,13 @@ import { AppError } from '../../http/errors';
 import { audit } from '../../services/audit';
 import { panelOf } from '../../http/auth';
 import { ok } from '../../http/respond';
+import { PDF_MIME } from '../../lib/pdf';
 import { XLSX_MIME } from '../../lib/xlsx';
-import { applicantsExport } from './applicants-export.service';
+import { applicantsExport, applicantsPdf } from './applicants-export.service';
 import { STUDENT_NOT_FOUND, studentParams } from './common';
 import { disposition, send } from './files.service';
 import { AUDITOR_APPROVED } from './students.repository';
-import { studentListQuery } from './students.schemas';
+import { studentListQuery, studentPdfQuery, summaryQuery } from './students.schemas';
 import { filters, listStudents, student, summary } from './students.service';
 
 export const studentsApi = new Api('Panel: students');
@@ -23,10 +24,13 @@ api.get(
   {
     auth: 'panel',
     can: ['students.view', 'dashboard.view'],
-    summary: "Students of the user's centres per stage, follow-up status and approval (never narrowed by filters)",
+    summary:
+      "Students of the user's centres per stage, follow-up status and approval (never narrowed by the list's filters); with educational_status (Third Year, Final Year, Completed), only the forms that have it (the Centre Auditor's dashboard)",
     returns: '{ total, counts, stages, follow_ups, approvals }',
+    query: summaryQuery,
   },
-  async ({ res }) => ok(res, await summary(panelOf(res).centres, await finalShownAs(panelOf(res)))),
+  async ({ res, query }) =>
+    ok(res, await summary(panelOf(res).centres, await finalShownAs(panelOf(res)), query.educational_status)),
 );
 
 api.get(
@@ -77,6 +81,56 @@ api.get(
   async ({ res, query }) => {
     const { fileName, data } = await applicantsExport(query, panelOf(res));
     await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  '/manage/applicants/export.pdf',
+  {
+    auth: 'panel',
+    can: 'students.export',
+    summary:
+      'The student list as a PDF, every student over all its pages with the same search, filters and order: layout=list (IPP_All_Applicants_YYYY-MM-DD.pdf: a row per student, the main columns) or layout=details (IPP_All_Applicants_Details_YYYY-MM-DD.pdf: a block per student with every field, where the form is and its documents). The Aadhaar number in full. 409 EXPORT_TOO_LARGE past 10,000 rows or 3,000 students in details',
+    file: PDF_MIME,
+    query: studentPdfQuery,
+  },
+  async ({ res, query }) => {
+    const { layout, ...list } = query;
+    const { fileName, data } = await applicantsPdf(list, panelOf(res), layout);
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  '/manage/applicants/trash/export.xlsx',
+  {
+    auth: 'panel',
+    can: 'students.delete',
+    summary:
+      'The Trash as an Excel workbook (IPP_Trash_YYYY-MM-DD.xlsx), with the same sheets as the student list export; mobile numbers and e-mails only with students.export',
+    file: XLSX_MIME,
+    query: studentListQuery,
+  },
+  async ({ res, query }) => {
+    const { fileName, data } = await applicantsExport(query, panelOf(res), { trash: true });
+    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
+  },
+);
+
+api.get(
+  '/manage/applicants/trash/export.pdf',
+  {
+    auth: 'panel',
+    can: 'students.delete',
+    summary:
+      'The Trash as a PDF: layout=list (IPP_Trash_YYYY-MM-DD.pdf) or layout=details (IPP_Trash_Details_YYYY-MM-DD.pdf); mobile numbers and e-mails only with students.export',
+    file: PDF_MIME,
+    query: studentPdfQuery,
+  },
+  async ({ res, query }) => {
+    const { layout, ...list } = query;
+    const { fileName, data } = await applicantsPdf(list, panelOf(res), layout, { trash: true });
+    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
   },
 );
 

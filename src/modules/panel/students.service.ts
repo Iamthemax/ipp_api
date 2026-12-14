@@ -23,7 +23,7 @@ import {
   type Stage,
 } from '../../program/constants';
 import { allVerified, documentChecks, documentList, storedFiles } from '../../program/document-checks';
-import { filterChoices, filterDto } from '../../program/filters';
+import { filterChoices, filterDto, type EducationalStatus } from '../../program/filters';
 import { referenceNames, viewFields } from '../../program/form';
 import { loadProgram, shownName } from '../../program/masters';
 import {
@@ -49,15 +49,16 @@ const keysOf = <T extends string>(of: Record<T, string>) => Object.keys(of) as T
 
 /*
  * Students per stage, per current follow-up status (NONE = not followed up yet; every status of the list that is not
- * deleted, and any other one a student has) and per approval; never narrowed by filters.
+ * deleted, and any other one a student has) and per approval; never narrowed by the list's filters. With an Educational Status
+ * (the Centre Auditor's dashboard), only the forms that have it.
  */
-export async function summary(centres: Centres, as: FinalShownAs = 'APPROVED') {
+export async function summary(centres: Centres, as: FinalShownAs = 'APPROVED', educational?: EducationalStatus) {
   const counts = zeros<Stage>(keysOf(STAGES));
   const followUps = zeros<FollowUpStatus>(['NONE', ...(await followUpChoices()).map((s) => s.code)]);
   /* AWAITING = submitted, with the Auditor; RETURNED = of those, sent back. */
   const approvals = zeros<ApprovalFilter>(APPROVAL_FILTERS);
   let total = 0;
-  for (const r of await countStudents(centres)) {
+  for (const r of await countStudents(centres, educational)) {
     total += r.n;
     counts[r.stage] += r.n;
     followUps[r.follow_up] = (followUps[r.follow_up] ?? 0) + r.n;

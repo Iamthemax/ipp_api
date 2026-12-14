@@ -1,11 +1,14 @@
 import { rows, transaction } from '../../db/pool';
 import { AppError } from '../../http/errors';
+import { detailsPdf, listPdf } from '../../lib/pdf';
 import { xlsx, type SheetRow } from '../../lib/xlsx';
-import type { DeliveryMode } from '../../program/constants';
+import { STAGE_STATUS, type ApprovalStage, type DeliveryMode } from '../../program/constants';
+import type { FinalShownAs } from '../../program/final-view';
 import { fieldText, referenceNames } from '../../program/form';
 import { loadProgram } from '../../program/masters';
 import { findBatch } from './batches.repository';
-import { aadhaarMasked, formOf, type Application } from './common';
+import { aadhaarForExport, formOf, type Application } from './common';
+import { tableOf, type PdfLayout } from './export-common';
 
 /*
  * A batch as an Excel workbook (GET /manage/batches/:id/export.xlsx): its saved details, then one row per student of it, at
@@ -13,15 +16,16 @@ import { aadhaarMasked, formOf, type Application } from './common';
  * and a switched-off one only when a student of this batch answered it, each under its current label and in its order. Answers
  * are found by the field's key, so a renamed field keeps them. Then a column per document (Masters → Documents: the ones
  * asked for now, and any other one a student of this batch uploaded): Yes when the student's upload is there, else No.
- * Values read as the student's page shows them (names of choices, the Aadhaar number masked); a missing one is "-". Nothing is
- * written: the whole export is one read-only snapshot.
+ * Values read as the student's page shows them (names of choices), the Aadhaar number in full as every export has it, and the
+ * mobile numbers and e-mails as always for "Batches: Export"; a missing one is "-". Nothing is written: the whole export is one
+ * read-only snapshot. The same as a PDF (GET /manage/batches/:id/export.pdf): a list of the main columns, or a block per student.
  */
 
 const DELIVERY_MODE: Record<DeliveryMode, string> = { OFFLINE: 'Offline (classroom)', ONLINE: 'Online', BLENDED: 'Blended' };
 const MISSING = '-';
 const STUDENTS_TITLE = 'Students in this batch';
 
-type Member = Application & { email: string };
+type Member = Application & { email: string; full_name: string; mobile: string };
 
 /* A day as the batch page shows it: DD/MM/YYYY. */
 const day = (iso: string | null) => {
@@ -30,13 +34,11 @@ const day = (iso: string | null) => {
 };
 
 /* The batch's name as a file name (characters no file system takes are replaced). */
-const fileNameOf = (name: string, code: string) =>
-  `${
-    name
-      .replace(/[\\/:*?"<>|\p{Cc}]+/gu, '_')
-      .replace(/[. ]+$/, '')
-      .trim() || code
-  }.xlsx`;
+const baseNameOf = (name: string, code: string) =>
+  name
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, '_')
+    .replace(/[. ]+$/, '')
+    .trim() || code;
 
 /* Columns as wide as their longest text, within limits. */
 const widthsOf = (sheet: SheetRow[], summaryRows: number) => {
@@ -51,7 +53,8 @@ const widthsOf = (sheet: SheetRow[], summaryRows: number) => {
   return widths;
 };
 
-export async function batchExport(id: string): Promise<{ fileName: string; data: Buffer }> {
+/* The batch, its students and their answers, read in one snapshot. */
+async function snapshot(id: string) {
   const { batch: b, program, members, uploaded, texts } = await transaction(async (db) => {
     /* One snapshot of the batch, its students and the masters; refused by the database if anything were written. */
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
@@ -62,7 +65,7 @@ export async function batchExport(id: string): Promise<{ fileName: string; data:
     /* The students of the batch exactly as its page lists them (batches.repository findMembers). */
     const members = await rows<Member>(
       `SELECT p.id, p.status, p.data, p.aadhaar_enc, p.aadhaar_last4, p.basic_completed_at, p.main_completed_at, p.submitted_at,
-              p.registration_code, p.registration_number, p.approval_stage, p.batch_id, a.email
+              p.registration_code, p.registration_number, p.approval_stage, p.batch_id, a.email, a.full_name, a.mobile
        FROM applications p JOIN student_accounts a ON a.id = p.account_id AND a.deleted_at IS NULL
        WHERE p.batch_id = $1 AND p.deleted_at IS NULL ORDER BY a.first_name, a.last_name, a.id`,
       [id],
@@ -74,14 +77,14 @@ export async function batchExport(id: string): Promise<{ fileName: string; data:
       [members.map((m) => m.id)],
       db,
     );
-    /* Each student's answers as their page shows them (students.service: student), by field key. */
+    /* Each student's answers as their page shows them (students.service: student), by field key; the Aadhaar number in full. */
     const texts: Map<string, string>[] = [];
     for (const m of members) {
       const form = formOf(m, program);
       if (program.field('email')?.isActive) form.email ||= m.email;
       const names = await referenceNames(program, form, db);
-      const masked = aadhaarMasked(m);
-      texts.push(new Map(program.fields.map((f) => [f.key, fieldText(program, f, form, names, masked).trim()])));
+      const aadhaar = aadhaarForExport(m);
+      texts.push(new Map(program.fields.map((f) => [f.key, fieldText(program, f, form, names, aadhaar).trim()])));
     }
     const uploaded = new Map<string, Set<string>>();
     for (const f of files) uploaded.set(f.application_id, (uploaded.get(f.application_id) ?? new Set()).add(f.document_code));
@@ -106,6 +109,11 @@ export async function batchExport(id: string): Promise<{ fileName: string; data:
     ['Technology', b.technology_name ? `${b.technology_name} (${b.technology_code})` : MISSING],
     ['Total students in this batch', String(members.length)],
   ];
+  return { b, members, uploaded, texts, fields, documents, summary };
+}
+
+export async function batchExport(id: string): Promise<{ fileName: string; data: Buffer }> {
+  const { b, members, uploaded, texts, fields, documents, summary } = await snapshot(id);
   const sheet: SheetRow[] = [
     ...summary.map(([label, value]) => ({ cells: [label, value] })),
     { cells: [] },
@@ -120,5 +128,63 @@ export async function batchExport(id: string): Promise<{ fileName: string; data:
       ],
     })),
   ];
-  return { fileName: fileNameOf(b.name, b.code), data: await xlsx('Batch', sheet, widthsOf(sheet, summary.length)) };
+  return { fileName: `${baseNameOf(b.name, b.code)}.xlsx`, data: await xlsx('Batch', sheet, widthsOf(sheet, summary.length)) };
+}
+
+/* Where a student of the batch is, as the user sees it (a final approval as the last officer's, without "Final approved: View"). */
+function stageOf(m: Member, as: FinalShownAs): string {
+  if (!m.approval_stage) return 'Sent back to the Auditor';
+  const stage: ApprovalStage = m.approval_stage === 'APPROVED' && as !== 'APPROVED' ? as : m.approval_stage;
+  return STAGE_STATUS[stage] ?? stage;
+}
+
+/* The PDF of the batch's students: a list of the main columns, or a block per student (every field, its documents). */
+export async function batchPdfModel(id: string, as: FinalShownAs) {
+  const { b, members, uploaded, texts, fields, documents, summary } = await snapshot(id);
+  const has = (key: string) => fields.some((f) => f.key === key);
+  const text = (v: string | null | undefined) => (v ? v : MISSING);
+  const list = tableOf(
+    [
+      { label: '#', weight: 3 },
+      'Registration ID',
+      'Name',
+      'Mobile',
+      ...(has('aadhaar_number') ? ['Aadhaar'] : []),
+      'District',
+      'Centre',
+      'Technology',
+      ...(has('educational_status') ? ['Educational Status'] : []),
+      'Approval stage',
+    ],
+    members.map((m, i) => [
+      String(i + 1),
+      text(m.registration_code),
+      text(m.full_name),
+      text(texts[i]!.get('mobile_number') || m.mobile),
+      ...(has('aadhaar_number') ? [text(texts[i]!.get('aadhaar_number'))] : []),
+      text(texts[i]!.get('district_id')),
+      text(texts[i]!.get('centre_id')),
+      text(texts[i]!.get('technology')),
+      ...(has('educational_status') ? [text(texts[i]!.get('educational_status'))] : []),
+      stageOf(m, as),
+    ]),
+  );
+  const records = members.map((m, i) => ({
+    heading: text(m.full_name),
+    sub: `Registration ID: ${text(m.registration_code)}`,
+    sections: [
+      { title: 'Registration form', fields: fields.map((f): [string, string] => [f.labelEn, text(texts[i]!.get(f.key))]) },
+      { title: 'In the batch', fields: [['Approval stage', stageOf(m, as)] as [string, string]] },
+      { title: 'Documents', fields: documents.map((d): [string, string] => [d.nameEn, uploaded.get(m.id)?.has(d.code) ? 'Uploaded' : 'Not uploaded']) },
+    ],
+  }));
+  return { b, lines: summary.map(([label, value]) => `${label}: ${value}`), list, records };
+}
+
+export async function batchPdf(id: string, layout: PdfLayout, as: FinalShownAs): Promise<{ fileName: string; data: Buffer }> {
+  const { b, lines, list, records } = await batchPdfModel(id, as);
+  const base = baseNameOf(b.name, b.code);
+  if (layout === 'details')
+    return { fileName: `${base}_Details.pdf`, data: await detailsPdf({ title: `Batch ${b.name} (details)`, lines, records }) };
+  return { fileName: `${base}.pdf`, data: await listPdf({ title: `Batch ${b.name}`, lines, tables: [list] }) };
 }
