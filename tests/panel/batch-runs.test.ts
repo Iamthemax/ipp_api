@@ -26,8 +26,10 @@ afterAll(closeDatabase);
 const justNow = () => new Date().toISOString();
 /* A day so many days after another (YYYY-MM-DD). */
 const plus = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-/* The start: the From and To dates (From today, where the program is run). The end: its date and time. */
-const confirm = (over: object = {}, who: TestPanelUser = admin) => ({ email: who.email, password: PASSWORD, at: justNow(), ...over });
+/* 2027-03-14 → 14/03/2027. */
+const dmy = (day: string) => day.split('-').reverse().join('/');
+/* The start: the From and To dates (From today, where the program is run). The end: the day it ended (default today). */
+const confirm = (over: object = {}, who: TestPanelUser = admin) => ({ email: who.email, password: PASSWORD, end_date: today(), ...over });
 const dates = (over: object = {}, who: TestPanelUser = admin) => ({
   email: who.email,
   password: PASSWORD,
@@ -52,6 +54,7 @@ describe('starting and ending a batch', () => {
       started_by: null,
       ended_at: null,
       ended_by: null,
+      ends_from: null,
     });
     expect(b.runs).toEqual([]);
     /* One student is still with the Divisional Officer. */
@@ -81,27 +84,69 @@ describe('starting and ending a batch', () => {
     const listed = (await get('/manage/batches', admin.token)).body.data.find((x: { id: string }) => x.id === batchId);
     expect(listed.run.status).toBe('ONGOING');
 
-    /* Not before it started. */
-    res = await end(confirm({ at: new Date(Date.parse(startedAt) - 60_000).toISOString() }));
-    expect([res.status, detailsOf(res)]).toEqual([422, [{ field: 'body.at', message: 'The end cannot be before the batch started.' }]]);
-    const endedAt = new Date().toISOString();
-    res = await end(confirm({ at: endedAt }));
+    /* Not ended early: only from its end date. */
+    expect(res.body.data.run.ends_from).toBe(to);
+    res = await end(confirm());
+    expect([res.status, res.body.message]).toEqual([409, `This batch can be ended from ${dmy(to)}, its end date: a batch is not ended early.`]);
+
+    /* Its end date reached (the batch ran 30 days and was to end 2 days ago): the Auditor ends it on a later day. */
+    const [ranFrom, planned] = [plus(today(), -30), plus(today(), -2)];
+    await pool.query(`UPDATE batches SET start_date = $2, end_date = $3 WHERE id = $1`, [batchId, ranFrom, planned]);
+    expect((await runOf()).run.ends_from).toBe(planned);
+    res = await end(confirm({ end_date: plus(planned, -1) }));
+    expect([res.status, detailsOf(res)]).toEqual([
+      422,
+      [{ field: 'body.end_date', message: `The end date cannot be before ${dmy(planned)}, the end date set when the batch started.` }],
+    ]);
+    res = await end(confirm({ end_date: plus(today(), 1) }));
+    expect(detailsOf(res)).toEqual([{ field: 'body.end_date', message: 'The end date cannot be after today.' }]);
+    /* A day, not a time. */
+    expect(fieldsOf(await end(confirm({ end_date: `${today()}T10:00` })))).toEqual(['body.end_date']);
+    expect(fieldsOf(await end(confirm({ end_date: undefined, at: justNow() })))).toEqual(['body.at', 'body.end_date']);
+
+    const ended = plus(today(), -1);
+    const beforeEnd = Date.now();
+    res = await end(confirm({ end_date: ended }));
     expect(res.status).toBe(200);
-    expect(res.body.data.run).toMatchObject({ status: 'ENDED', ended_by: 'Program Auditor' });
+    expect(res.body.data.run).toMatchObject({ status: 'ENDED', ended_by: 'Program Auditor', ends_from: null });
+    /* The day given is the batch's end date; the end is recorded now. */
+    expect(res.body.data).toMatchObject({ start_date: ranFrom, end_date: ended });
+    const endedAt = new Date(res.body.data.run.ended_at).toISOString();
+    expect(Date.parse(endedAt)).toBeGreaterThanOrEqual(beforeEnd - 1000);
+    expect(Date.parse(endedAt)).toBeLessThanOrEqual(Date.now() + 1000);
     expect((await end()).status).toBe(409);
 
-    /* The history keeps both, oldest first. */
+    /* The history keeps both, oldest first, each with the batch's dates as they were set then. */
     b = await runOf();
-    expect(b.runs.map((r: { action: string; by: string; at: string }) => [r.action, r.by, new Date(r.at).toISOString()])).toEqual([
-      ['START', 'Program Auditor', startedAt],
-      ['END', 'Program Auditor', endedAt],
+    expect(
+      b.runs.map((r: { action: string; by: string; at: string; start_date: string; end_date: string }) => [
+        r.action,
+        r.by,
+        new Date(r.at).toISOString(),
+        r.start_date,
+        r.end_date,
+      ]),
+    ).toEqual([
+      ['START', 'Program Auditor', startedAt, from, to],
+      ['END', 'Program Auditor', endedAt, ranFrom, ended],
     ]);
     /* Each is audited; nothing is queued for Sarthi. */
     expect(await messages()).toEqual([]);
     expect((await audits('edp.batch.start')).map((a) => a.resource_id)).toEqual([batchId]);
-    /* Ending changes no dates. */
-    expect(b).toMatchObject({ start_date: from, end_date: to });
-    expect((await audits('edp.batch.end')).map((a) => a.resource_id)).toEqual([batchId]);
+    expect((await audits('edp.batch.end')).map((a) => [a.resource_id, a.details])).toEqual([
+      [batchId, { at: endedAt, end_date: ended, before: { end_date: planned } }],
+    ]);
+  });
+
+  it('a batch started without an end date ends after its start date, up to today', async () => {
+    await setStage(pending, 'APPROVED');
+    expect((await start()).status).toBe(200);
+    const ranFrom = plus(today(), -10);
+    await pool.query(`UPDATE batches SET start_date = $2, end_date = NULL WHERE id = $1`, [batchId, ranFrom]);
+    expect((await runOf()).run.ends_from).toBe(plus(ranFrom, 1));
+    const res = await end(confirm({ end_date: ranFrom }));
+    expect(detailsOf(res)).toEqual([{ field: 'body.end_date', message: `The end date must be after the start date (${dmy(ranFrom)}).` }]);
+    expect((await end(confirm({ end_date: plus(ranFrom, 1) }))).body.data).toMatchObject({ end_date: plus(ranFrom, 1) });
   });
 
   it('asks the e-mail and password of the signed-in user, and keeps them signed in when they are wrong', async () => {

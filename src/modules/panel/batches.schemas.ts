@@ -123,13 +123,9 @@ export const batchStartBody = z
   });
 export type BatchStartBody = z.infer<typeof batchStartBody>;
 
-/* Ending a batch: the confirmation, and the date and time it ended (an ISO date-time, e.g. from the browser's local date and time). */
-export const batchRunBody = z
-  .object({
-    ...runConfirmation,
-    at: z
-      .string({ required_error: 'Date and time are required', invalid_type_error: 'Date and time must be text' })
-      .refine((v) => !Number.isNaN(Date.parse(v)) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v), 'Enter a valid date and time'),
-  })
-  .strict();
+/*
+ * Ending a batch: the confirmation, and the day it ended (its end date, no time). Not before the end date set at the start
+ * nor after today: checked by the service, which knows the batch and the program's day.
+ */
+export const batchRunBody = z.object({ ...runConfirmation, end_date: requiredDay('End date') }).strict();
 export type BatchRunBody = z.infer<typeof batchRunBody>;
