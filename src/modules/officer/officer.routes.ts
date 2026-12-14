@@ -6,6 +6,7 @@ import { ok } from '../../http/respond';
 import { XLSX_MIME } from '../../lib/xlsx';
 import type { Permission } from '../../program/permissions';
 import { disposition, send } from '../panel/files.service';
+import { notBySuper } from '../panel/common';
 import { isOfficer } from './officer.access';
 import {
   approveBody,
@@ -44,6 +45,8 @@ const officerOnly = (res: Parameters<typeof panelOf>[0]) => {
   if (!isOfficer(user)) throw new AppError(403, 'You are not allowed to do this', 'NOT_ALLOWED');
   return user;
 };
+/* An officer who decides: never the Super Admin, who only oversees the forms (panel/common.ts notBySuper). */
+const decider = (res: Parameters<typeof panelOf>[0]) => notBySuper(officerOnly(res));
 
 api.get(`${BASE}/summary`, { auth: 'panel', can: VIEW, summary: 'What the user decides, and how many are in each list', returns: 'Summary' }, async ({ res }) =>
   ok(res, await officer.summary(officerOnly(res))),
@@ -96,7 +99,7 @@ api.post(
   `${BASE}/approve`,
   { auth: 'panel', can: DECIDE, summary: 'Approves the given forms that are the user’s to decide now; skips the rest', returns: 'DecidedMany', body: approveManyBody },
   async ({ req, res, body }) => {
-    const done = await officer.approveMany(req, officerOnly(res), body.ids, body.reason ?? null);
+    const done = await officer.approveMany(req, decider(res), body.ids, body.reason ?? null);
     ok(res, done, `${done.approved} approved`);
   },
 );
@@ -105,7 +108,7 @@ api.post(
   `${BASE}/batches/:id/approve`,
   { auth: 'panel', can: DECIDE, summary: 'Approves every form of the batch that is the user’s to decide now', returns: 'DecidedMany', params: idParams, body: approveBody },
   async ({ req, res, params, body }) => {
-    const done = await officer.approveBatch(req, officerOnly(res), params.id, body.reason ?? null);
+    const done = await officer.approveBatch(req, decider(res), params.id, body.reason ?? null);
     ok(res, done, `${done.approved} approved`);
   },
 );
@@ -113,13 +116,13 @@ api.post(
 api.post(
   `${BASE}/applications/:id/approve`,
   { auth: 'panel', can: DECIDE, summary: 'Approves the form (to the next level that is on)', returns: 'ApplicationDetail', params: idParams, body: approveBody },
-  async ({ req, res, params, body }) => ok(res, await officer.approve(req, officerOnly(res), params.id, body.reason ?? null), 'Approved'),
+  async ({ req, res, params, body }) => ok(res, await officer.approve(req, decider(res), params.id, body.reason ?? null), 'Approved'),
 );
 
 api.post(
   `${BASE}/applications/:id/reject`,
   { auth: 'panel', can: DECIDE, summary: 'Rejects the form (back one level that is on, or to the Auditor)', returns: 'ApplicationDetail', params: idParams, body: rejectBody },
-  async ({ req, res, params, body }) => ok(res, await officer.reject(req, officerOnly(res), params.id, body.reason), 'Rejected'),
+  async ({ req, res, params, body }) => ok(res, await officer.reject(req, decider(res), params.id, body.reason), 'Rejected'),
 );
 
 api.get(
@@ -209,7 +212,7 @@ api.put(
 
 api.get(
   '/manage/notifications',
-  { auth: 'panel', can: 'final_approved.view', summary: 'What the centre is told: forms of its batches finally approved', returns: 'Notification[] with meta { unread }', query: notificationsQuery },
+  { auth: 'panel', can: 'final_approved.view', summary: "What the centre is told: the officers' decisions on its batches (officers: final approvals only)", returns: 'Notification[] with meta { unread }', query: notificationsQuery },
   async ({ res, query }) => {
     const { items, meta } = await notifications(panelOf(res), query);
     ok(res, items, undefined, meta);

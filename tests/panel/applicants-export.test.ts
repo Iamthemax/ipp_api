@@ -26,7 +26,7 @@ let viewer: TestPanelUser;
 let centre: string;
 beforeEach(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+  admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
   viewer = await makePanelUser('VIEWER', { name: 'Read Only' });
   centre = await makeCentre({ name: 'Nashik Center', code: 'NC-1' });
 });

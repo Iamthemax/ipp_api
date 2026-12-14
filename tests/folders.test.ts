@@ -135,7 +135,7 @@ describe("the student's documents", () => {
 
 describe("the Auditor's changes", () => {
   it('a replaced document goes into the folder; a corrected name or mobile number moves every document', async () => {
-    const admin = await makePanelUser('ADMIN');
+    const admin = await makePanelUser('CENTRE');
     const s = await makeApplication('VERIFIED_DOCS', {
       centre: await makeCentre(),
       by: admin,
@@ -167,7 +167,7 @@ describe("the Auditor's changes", () => {
   });
 
   it('a move that fails leaves every document where it was, still found', async () => {
-    const admin = await makePanelUser('ADMIN');
+    const admin = await makePanelUser('CENTRE');
     const s = await makeApplication('VERIFIED_DOCS', {
       centre: await makeCentre(),
       by: admin,

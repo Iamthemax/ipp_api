@@ -19,7 +19,7 @@ let admin: TestPanelUser;
 let centre: string;
 beforeEach(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+  admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
   centre = await makeCentre();
 });
 afterAll(closeDatabase);
@@ -92,7 +92,7 @@ describe('the check of each document', () => {
   it('keeps who verified first when it is verified again, and records only real changes', async () => {
     const s = await makeApplication('SUBMITTED', { centre });
     const first = (await verify(s.student.id, 'PHOTO')).body.data;
-    const second = await makePanelUser('ADMIN', { name: 'Second Auditor' });
+    const second = await makePanelUser('CENTRE', { name: 'Second Auditor' });
     expect((await verify(s.student.id, 'PHOTO', true, second.token)).body.data).toEqual(first);
     await verify(s.student.id, 'PHOTO', false, second.token);
     await verify(s.student.id, 'PHOTO', false, second.token);

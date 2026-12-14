@@ -99,8 +99,9 @@ describe('centre-wise data', () => {
     expect(detailsOf(await put(`/manage/applicants/${a.student.id}/form`, local.token, { data: { centre_id: theirs } }))).toEqual([
       { field: 'body.centre_id', message: 'Choose one of your centres' },
     ]);
-    /* The Super Admin can; the form's Center Name becomes the student's centre. */
-    expect((await put(`/manage/applicants/${a.student.id}/form`, admin.token, { data: { centre_id: theirs } })).status).toBe(200);
+    /* A login of every centre can (the Super Admin edits no form); the form's Center Name becomes the student's centre. */
+    const everyCentre = await makePanelUser('CENTRE');
+    expect((await put(`/manage/applicants/${a.student.id}/form`, everyCentre.token, { data: { centre_id: theirs } })).status).toBe(200);
     expect((await get(`/manage/applicants/${a.student.id}`, local.token)).status).toBe(404);
   });
 

@@ -3,7 +3,7 @@ import { panelOf } from '../../http/auth';
 import { ok } from '../../http/respond';
 import { approveBody, approveSelectedBody, verifyDocumentBody } from './approval.schemas';
 import { approve, approveSelected, verifyDocument } from './approval.service';
-import { documentParams, STUDENT_NOT_FOUND, studentParams } from './common';
+import { documentParams, notBySuper, STUDENT_NOT_FOUND, studentParams } from './common';
 
 export const approvalApi = new Api('Panel: verification and approval');
 const api = approvalApi;
@@ -18,7 +18,7 @@ api.post(
     body: approveSelectedBody,
   },
   async ({ req, res, body }) => {
-    const result = await approveSelected(req, panelOf(res), body.ids, body.reason ?? null);
+    const result = await approveSelected(req, notBySuper(panelOf(res)), body.ids, body.reason ?? null);
     ok(
       res,
       result,
@@ -38,7 +38,7 @@ api.post(
     notFound: STUDENT_NOT_FOUND,
     body: approveBody,
   },
-  async ({ req, res, params, body }) => ok(res, await approve(req, panelOf(res), params.id, body.reason ?? null), 'Form approved'),
+  async ({ req, res, params, body }) => ok(res, await approve(req, notBySuper(panelOf(res)), params.id, body.reason ?? null), 'Form approved'),
 );
 
 api.post(
@@ -54,7 +54,7 @@ api.post(
   async ({ req, res, params, body }) =>
     ok(
       res,
-      await verifyDocument(req, panelOf(res), params.id, params.docType, body.verified),
+      await verifyDocument(req, notBySuper(panelOf(res)), params.id, params.docType, body.verified),
       body.verified ? 'Document marked as verified' : 'Document marked as not verified',
     ),
 );

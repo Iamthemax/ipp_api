@@ -5,7 +5,7 @@ import { one, pool } from '../../src/db/pool';
 import { aadhaarBlindIndex, encryptAadhaar, withVerhoeffDigit } from '../../src/lib/aadhaar';
 import { hashPassword } from '../../src/lib/passwords';
 import { signSession } from '../../src/lib/tokens';
-import type { Permission } from '../../src/program/permissions';
+import { PERMISSIONS, type Permission } from '../../src/program/permissions';
 import { superRoleId, viewerRoleId } from '../../src/program/panel-users';
 import { storage } from '../../src/services/storage';
 
@@ -68,10 +68,13 @@ export interface TestPanelUser {
   token: string;
 }
 /*
- * ADMIN = the Super Admin (every permission, every centre); VIEWER = the Viewer role (sees everything, changes nothing);
- * { permissions } = a role of its own with just those. `centres` = the user's centres (left out: every centre).
+ * ADMIN = the Super Admin (every permission, every centre; oversees the forms, never edits or approves one); VIEWER = the
+ * Viewer role (sees everything, changes nothing); CENTRE = a centre's Auditor with every permission but the officers' (fills
+ * in, edits, verifies and approves forms, makes and runs batches); { permissions } = a role of its own with just those.
+ * `centres` = the user's centres (left out: every centre).
  */
-export type TestRole = 'ADMIN' | 'VIEWER' | { permissions: Permission[] };
+export type TestRole = 'ADMIN' | 'VIEWER' | 'CENTRE' | { permissions: Permission[] };
+export const CENTRE_PERMISSIONS: Permission[] = PERMISSIONS.filter((p) => !p.startsWith('officer.'));
 export async function makePanelUser(
   role: TestRole = 'ADMIN',
   over: { name?: string; email?: string; centres?: string[] } = {},
@@ -82,7 +85,11 @@ export async function makePanelUser(
   const email = over.email ?? `panel${i}@example.test`;
   const username = `panel${i}`;
   const roleId =
-    role === 'ADMIN' ? await superRoleId(pool) : role === 'VIEWER' ? await viewerRoleId(pool) : await makeRole(role.permissions);
+    role === 'ADMIN'
+      ? await superRoleId(pool)
+      : role === 'VIEWER'
+        ? await viewerRoleId(pool)
+        : await makeRole(role === 'CENTRE' ? CENTRE_PERMISSIONS : role.permissions);
   const row = await one<{ id: string }>(
     `INSERT INTO panel_users (name, username, email, password_hash, role_id, all_centres) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
     [name, username, email, await hashPassword(PASSWORD), roleId, !over.centres],

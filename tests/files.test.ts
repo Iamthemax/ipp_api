@@ -14,7 +14,7 @@ let s: TestApplication;
 let other: TestApplication;
 beforeAll(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN');
+  admin = await makePanelUser('CENTRE');
   const centre = await makeCentre();
   s = await makeApplication('SUBMITTED', { centre, by: admin });
   other = await makeApplication('SUBMITTED', { centre, by: admin });

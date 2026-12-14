@@ -98,12 +98,23 @@ is on.
 
 ## The Auditor's notifications (added)
 
-When forms get the final approval (from the last level that is on, or by a chain switch), the centre of the batch is told.
-There is one notification per batch and day, its count grows during the day, and it becomes unread again when it does.
+The centre of the batch is told of every officer decision on the forms of its batches (migration 0026 added the last two;
+forms outside a batch give none):
+
+- `FINAL_APPROVED`: forms got the final approval, from the last level that is on or by a chain switch. "Final approval
+  received — IPP-B-0007" / "2 forms of batch Pune 1 were finally approved by Head Office."
+- `OFFICER_APPROVED`: an officer approved forms and sent them on to the next level. "Approved by Divisional Officer —
+  IPP-B-0007" / "30 forms of batch Pune 1 were approved by Divisional Officer and sent on for the next approval."
+- `OFFICER_REJECTED`: an officer rejected forms and sent them back (to the level before, or to the Auditor). "Rejected by
+  COEP — IPP-B-0007" / "1 form of batch Pune 1 was rejected by COEP and sent back."
+
+There is one notification per kind, batch, day and deciding level; its count grows during the day, and it becomes unread
+again for everybody when it does. Officers and the Super Admin (when they have `final_approved.view`) see only
+`FINAL_APPROVED`; the centre's logins see all three. Moving forms by a chain switch tells only of final approvals.
 
 - `GET /manage/notifications?page&limit` (`final_approved.view`, the user's centres only) returns
-  `{ id, kind: 'FINAL_APPROVED', title, body, batch: { id, code, name }, createdAt, read }[]`. `meta.unread` is the number
-  of unread notifications.
+  `{ id, kind, title, body, batch: { id, code, name }, createdAt, read }[]`, the latest first. `meta.unread` is the
+  number of unread notifications.
 - `POST /manage/notifications/read` with `{ ids? }` marks them read; no ids means all. It returns `{ unread }`.
 
 ## The officers' "To decide" (added)

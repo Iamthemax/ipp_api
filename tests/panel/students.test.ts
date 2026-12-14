@@ -54,7 +54,7 @@ describe('counts, filters and the list', () => {
 
   beforeAll(async () => {
     await resetDatabase();
-    admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+    admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
     viewer = await makePanelUser('VIEWER');
     centre = await makeCentre({ name: 'Nashik Center' });
     puneCentre = await makeCentre({ name: 'Pune Center', district: 'PUN', active: false });
@@ -534,7 +534,7 @@ describe('counts, filters and the list', () => {
 describe('last activity', () => {
   it('is what the student did last: made the account, verified it, signed in or changed the form', async () => {
     await resetDatabase();
-    const admin = await makePanelUser();
+    const admin = await makePanelUser('CENTRE');
     const centre = await makeCentre();
     const { student, applicationId } = await makeApplication('SUBMITTED', { centre, by: admin });
     const at = async () => (await list(admin.token)).body.data[0].last_activity_at as string;
@@ -569,7 +569,7 @@ describe('GET /manage/applicants/:id', () => {
   let centre: string;
   beforeEach(async () => {
     await resetDatabase();
-    admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+    admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
     viewer = await makePanelUser('VIEWER');
     centre = await makeCentre({ name: 'Nashik Center' });
   });
@@ -827,7 +827,7 @@ describe('follow-ups', () => {
   let student: { id: string };
   beforeEach(async () => {
     await resetDatabase();
-    admin = await makePanelUser('ADMIN', { name: 'Follow Admin' });
+    admin = await makePanelUser('CENTRE', { name: 'Follow Admin' });
     student = await makeAccount({ verified: false });
   });
   const url = (id = student.id) => `/manage/applicants/${id}/follow-ups`;
@@ -909,7 +909,7 @@ describe('follow-ups', () => {
   });
 
   it('stay when the one who recorded them is gone', async () => {
-    const gone = await makePanelUser('ADMIN');
+    const gone = await makePanelUser('CENTRE');
     await post(url(), gone.token, { status: 'FORM_FILLED', note: 'Done' });
     await pool.query(`UPDATE panel_users SET deleted_at = now(), is_active = false WHERE id = $1`, [gone.id]);
     expect((await get(url(), admin.token)).body.data).toEqual([
@@ -924,7 +924,7 @@ describe('follow-up statuses: the list "Follow-up status" of Masters → Dropdow
   let student: { id: string };
   beforeEach(async () => {
     await resetDatabase();
-    admin = await makePanelUser('ADMIN');
+    admin = await makePanelUser('CENTRE');
     viewer = await makePanelUser('VIEWER');
     student = await makeAccount();
   });

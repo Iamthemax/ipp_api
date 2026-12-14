@@ -33,7 +33,7 @@ let viewer: TestPanelUser;
 let centre: string;
 beforeEach(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+  admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
   viewer = await makePanelUser('VIEWER');
   centre = await makeCentre({ name: 'Nashik Center', code: 'NC-1' });
 });
@@ -663,7 +663,7 @@ describe('PATCH /manage/batches/:id', () => {
   });
 
   it('changes the name, dates, mode and technology while with the Divisional Officer; the students are fixed', async () => {
-    const second = await makePanelUser('ADMIN', { name: 'Second Auditor' });
+    const second = await makePanelUser('CENTRE', { name: 'Second Auditor' });
     const res = await change(
       id,
       {
@@ -816,7 +816,7 @@ describe('PATCH /manage/batches/:id', () => {
     for (const body of [{}, { delivery_mode: null }])
       expect(detailsOf(await change(id, body))).toEqual([{ field: 'body', message: 'Nothing to change' }]);
     const before = (await get(`/manage/batches/${id}`, admin.token)).body.data;
-    const second = await makePanelUser('ADMIN');
+    const second = await makePanelUser('CENTRE');
     const same = await change(
       id,
       { name: 'Pune Batch 1', centre_id: centre.toUpperCase(), start_date: null, delivery_mode: 'OFFLINE', technology: await optionId('TECHNOLOGY', 'T01') },

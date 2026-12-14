@@ -15,7 +15,7 @@ let from: string;
 let to: string;
 beforeEach(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+  admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
   viewer = await makePanelUser('VIEWER');
   centre = await makeCentre({ name: 'Nashik Center' });
   from = await makeBatch({ centre, by: admin, size: 2, name: 'Alpha' });

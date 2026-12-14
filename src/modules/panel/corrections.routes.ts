@@ -2,7 +2,7 @@ import { Api } from '../../http/api';
 import { panelOf } from '../../http/auth';
 import { ok } from '../../http/respond';
 import { uploadedFiles } from '../../http/upload';
-import { STUDENT_NOT_FOUND, studentParams } from './common';
+import { notBySuper, STUDENT_NOT_FOUND, studentParams } from './common';
 import { editFormBody } from './corrections.schemas';
 import { asPanel, editForm, uploadDocuments } from './corrections.service';
 import { student } from './students.service';
@@ -21,7 +21,7 @@ api.put(
     body: editFormBody,
   },
   async ({ req, res, params, body }) => {
-    const user = panelOf(res);
+    const user = notBySuper(panelOf(res));
     await editForm(req, asPanel(user), params.id, body.data);
     ok(res, await student(params.id, user), 'Form saved');
   },
@@ -38,7 +38,7 @@ api.post(
     upload: true,
   },
   async ({ req, res, params }) => {
-    const user = panelOf(res);
+    const user = notBySuper(panelOf(res));
     await uploadDocuments(req, asPanel(user), params.id, uploadedFiles(req));
     ok(res, await student(params.id, user), 'Documents saved');
   },

@@ -20,6 +20,15 @@ export const WITH_OFFICERS =
   'This form is with the officers (Divisional Officer, COEP, Head Office): it can be changed only once it is rejected back to the Auditor.';
 
 export const actor = (user: PanelUser): Actor => ({ kind: 'PANEL', id: user.id });
+/*
+ * The Super Admin oversees the forms: they never fill in, edit or approve a student's form, nor upload, replace or verify its
+ * documents, nor decide on it as an officer (403), whatever their permissions.
+ */
+export const NOT_BY_SUPER = 'The Super Admin does not edit or approve student forms or their documents.';
+export function notBySuper(user: PanelUser): PanelUser {
+  if (user.isSuper) throw AppError.forbidden(NOT_BY_SUPER);
+  return user;
+}
 export const people = (n: number) => `${n} student${n === 1 ? '' : 's'}`;
 
 /* --------------------------------------------------------------------------------------------------------- parameters */

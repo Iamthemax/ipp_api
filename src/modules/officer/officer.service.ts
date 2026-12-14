@@ -9,10 +9,12 @@ import {
   CHAIN_LOCK_KEY,
   holdChain,
   levelsOn,
+  notify,
   notifyFinalApproved,
   previousStage,
   readChain,
   type Chain,
+  type NotificationKind,
 } from '../../program/chain';
 import { formOfBatch, sendDocument } from './officer.form';
 import { audit } from '../../services/audit';
@@ -244,8 +246,19 @@ async function store(
       [m.id, approve ? 'APPROVE' : 'REJECT', dbStage(m.from), dbStage(m.to) ?? 'AUDITOR', decision.reason, user.id, user.name, LEVEL_ROLES[m.from]],
     );
   }
-  const final = moves.filter((m) => m.to === 'APPROVED');
-  if (final.length) await notifyFinalApproved(db, final.map((m) => m.id), LEVEL_ROLES[final[0].from]);
+  /*
+   * The centre is told of every decision on the forms of its batches, by the level that decided: the final approval, an
+   * approval that sends them on to the next level, or a rejection that sends them back (program/chain.ts notify).
+   */
+  const told = new Map<string, { kind: NotificationKind; role: string; ids: string[] }>();
+  for (const m of moves) {
+    const kind: NotificationKind = !approve ? 'OFFICER_REJECTED' : m.to === 'APPROVED' ? 'FINAL_APPROVED' : 'OFFICER_APPROVED';
+    const key = `${kind}:${m.from}`;
+    const group = told.get(key) ?? { kind, role: LEVEL_ROLES[m.from], ids: [] };
+    group.ids.push(m.id);
+    told.set(key, group);
+  }
+  for (const g of told.values()) await notify(db, g.kind, g.ids, g.role);
   return moves.map((m) => ({ id: m.id, stage: m.to, stageLabel: STAGE_LABELS[m.to] }));
 }
 

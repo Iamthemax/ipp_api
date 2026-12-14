@@ -181,7 +181,7 @@ describe('POST /application/submit', () => {
 
   it('shows which documents the Auditor has verified, not who did', async () => {
     const { student, applicationId } = await makeApplication('SUBMITTED', { centre: await makeCentre() });
-    const admin = await makePanelUser('ADMIN', { name: 'Asha Auditor' });
+    const admin = await makePanelUser('CENTRE', { name: 'Asha Auditor' });
     await pool.query(`INSERT INTO document_checks (application_id, document_code, verified_by) VALUES ($1, 'PHOTO', $2)`, [
       applicationId,
       admin.id,
