@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { one, pool, rows } from '../../src/db/pool';
 import { closeDatabase, resetDatabase } from '../helpers/db';
 import { today } from '../../src/lib/dates';
+import { NOT_BY_SUPER_RUN } from '../../src/modules/panel/batches.service';
 import { makeApplication, makeBatch, makeCentre, makePanelUser, PASSWORD, type TestPanelUser } from '../helpers/factory';
 import { audits, detailsOf, fieldsOf, get, post, setStage } from './helpers';
 
@@ -13,7 +14,8 @@ let batchId: string;
 let pending: string;
 beforeEach(async () => {
   await resetDatabase();
-  admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+  /* A centre's Auditor: the Super Admin does not start or end a batch. */
+  admin = await makePanelUser('CENTRE', { name: 'Program Auditor' });
   viewer = await makePanelUser('VIEWER');
   centre = await makeCentre({ name: 'Nashik Center', code: 'NC-1' });
   /* Complete (2 of its saved size 2): it starts once both are final approved. */
@@ -222,6 +224,22 @@ describe('starting and ending a batch', () => {
     await pool.query(`UPDATE batches SET start_date = $2, end_date = $3 WHERE id = $1`, [batchId, plus(today(), -10), plus(today(), -1)]);
     expect((await end()).status).toBe(200);
     await is('ENDED');
+  });
+
+  it('is never started or ended by the Super Admin (403), whatever their permissions', async () => {
+    await setStage(pending, 'APPROVED');
+    const superAdmin = await makePanelUser('ADMIN', { name: 'Super Admin' });
+    let res = await start(dates({}, superAdmin), superAdmin.token);
+    expect([res.status, res.body.message]).toEqual([403, NOT_BY_SUPER_RUN]);
+    expect((await runOf()).run.status).toBe('NOT_STARTED');
+    /* The Auditor starts it; the Super Admin cannot end it either. */
+    expect((await start()).status).toBe(200);
+    await pool.query(`UPDATE batches SET start_date = $2, end_date = $3 WHERE id = $1`, [batchId, plus(today(), -30), plus(today(), -1)]);
+    res = await end(confirm({}, superAdmin), superAdmin.token);
+    expect([res.status, res.body.message]).toEqual([403, NOT_BY_SUPER_RUN]);
+    expect((await runOf()).run.status).toBe('ONGOING');
+    expect((await one<{ n: number }>(`SELECT count(*)::int AS n FROM batch_runs WHERE batch_id = $1`, [batchId]))!.n).toBe(1);
+    expect((await end()).status).toBe(200);
   });
 
   it('keeps the history as it was written', async () => {
