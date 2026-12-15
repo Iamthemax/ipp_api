@@ -162,7 +162,7 @@ api.post(
     auth: 'panel', can: 'batches.run', scope: { batch: 'id' },
     limited: true,
     summary:
-      "Starts the batch now with its From and To dates (start_date today or later, end_date after it: they become the batch's dates), once every student in it now is final approved, however many of its size that is (409 says why not); the e-mail and password of the signed-in user confirm it (422 when wrong)",
+      "Starts the batch now with its From and To dates (start_date today or later, end_date after it: they become the batch's dates), once every student in it now is final approved, however many of its size that is (409 says why not); the e-mail and password of the signed-in user confirm it (422 when wrong). Never the Super Admin (403)",
     returns: 'BatchDetail',
     params: batchParams,
     notFound: NOT_FOUND,
@@ -177,7 +177,7 @@ api.post(
     auth: 'panel', can: 'batches.run', scope: { batch: 'id' },
     limited: true,
     summary:
-      "Ends an ongoing batch, not before its end date (run.ends_from; 409 before it), with the day it ended: end_date, from that end date up to today, becomes the batch's end date; recorded now. The e-mail and password of the signed-in user confirm it (422 when wrong)",
+      "Ends an ongoing batch, not before its end date (run.ends_from; 409 before it), with the day it ended: end_date, from that end date up to today, becomes the batch's end date; recorded now. The e-mail and password of the signed-in user confirm it (422 when wrong). Never the Super Admin (403)",
     returns: 'BatchDetail',
     params: batchParams,
     notFound: NOT_FOUND,

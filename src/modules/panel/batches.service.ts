@@ -23,8 +23,8 @@ import {
   type CandidateRow,
 } from './batches.repository';
 import type { FinalShownAs } from '../../program/final-view';
-import type { BatchListQuery, BatchRunBody, BatchStartBody, CreateBatchBody, UpdateBatchBody } from './batches.schemas';
-import { actor, people } from './common';
+import type { BatchExecution, BatchListQuery, BatchRunBody, BatchStartBody, CreateBatchBody, UpdateBatchBody } from './batches.schemas';
+import { actor, notBySuper, people } from './common';
 import { confirmIdentity } from './users.service';
 
 /*
@@ -107,8 +107,26 @@ export function endsFrom(b: Pick<BatchRow, 'started_at' | 'ended_at' | 'start_da
   return b.end_date ?? (b.start_date ? dayAfter(b.start_date) : today(b.started_at));
 }
 
+/*
+ * The batch's execution status, from whether it was started and ended and its dates, where the program is run (today): the
+ * list filters by the same rule (batches.repository.ts executionSql). A started batch is SCHEDULED before its start date and
+ * END_DUE from its end date (endsFrom: the first day it may be ended) until the Auditor ends it.
+ */
+export function executionStatus(
+  b: Pick<BatchRow, 'started_at' | 'ended_at' | 'start_date' | 'end_date'>,
+  ready: boolean,
+  day: string = today(),
+): BatchExecution {
+  if (b.ended_at) return 'ENDED';
+  if (!b.started_at) return ready ? 'READY' : 'NOT_STARTED';
+  if (b.start_date && day < b.start_date) return 'SCHEDULED';
+  return day >= endsFrom(b)! ? 'END_DUE' : 'ONGOING';
+}
+
 const runDto = (b: BatchRow, p: BatchProgress) => ({
   status: runStatus(b),
+  /* Its execution status (executionStatus), as the Batches list and the batch page show it. */
+  execution: executionStatus(b, allApproved(p)),
   /* Every student in it now final approved (at least one); its size does not count. */
   ready: allApproved(p),
   ready_reason: notReady(b, p),
@@ -457,13 +475,17 @@ export async function addMembers(req: Request, user: PanelUser, id: string, ids:
 
 /* ------------------------------------------------------------------------------------------------------------ start, end */
 
+/* Starting and ending a batch is the Centre Auditor's: the Super Admin oversees it (403), whatever their permissions. */
+export const NOT_BY_SUPER_RUN = 'Only the Centre Auditor starts or ends a batch: the Super Admin does not.';
+
 /*
  * Starts a batch, after the Auditor confirmed their e-mail and password, with its From and To dates (start_date, end_date:
  * today or later where the program is run, the To date after it). A batch starts once every student in it now is finally
  * approved, however many of its size that is, and only once; it starts now (started_at, the START of batch_runs), and its
- * dates become the ones given, whatever they were. Audited with the dates it had before.
+ * dates become the ones given, whatever they were. Audited with the dates it had before. Never by the Super Admin.
  */
 export async function startBatch(req: Request, user: PanelUser, id: string, body: BatchStartBody) {
+  notBySuper(user, NOT_BY_SUPER_RUN);
   await confirmIdentity(user, body.email, body.password);
   if (body.start_date < today()) throw invalid('start_date', 'The start date cannot be before today.');
   return transaction(async (db) => {
@@ -506,6 +528,7 @@ export async function startBatch(req: Request, user: PanelUser, id: string, body
  * of batch_runs, with the batch's dates), and audited with the end date it had before.
  */
 export async function endBatch(req: Request, user: PanelUser, id: string, body: BatchRunBody) {
+  notBySuper(user, NOT_BY_SUPER_RUN);
   await confirmIdentity(user, body.email, body.password);
   return transaction(async (db) => {
     if (!(await lockBatch(id, db))) throw AppError.notFound('Batch not found');
