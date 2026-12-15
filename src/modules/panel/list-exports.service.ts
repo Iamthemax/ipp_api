@@ -8,7 +8,7 @@ import { shownBatch, type FinalShownAs } from '../../program/final-view';
 import { overviewFigures } from './overview.service';
 import { removalRecords } from './batch-removals.service';
 import type { RemovalListQuery } from './batch-removals.schemas';
-import type { BatchListQuery } from './batches.schemas';
+import type { BatchExecution, BatchListQuery } from './batches.schemas';
 import { listBatches } from './batches.service';
 import { checkPdfSize, fileName, MISSING, sheetOf, tableOf } from './export-common';
 
@@ -51,9 +51,16 @@ const text = (v: string | number | null | undefined) => (v === null || v === und
 /* --------------------------------------------------------------------------------------------------------------- batches */
 
 const DELIVERY_MODE: Record<DeliveryMode, string> = { OFFLINE: 'Offline (classroom)', ONLINE: 'Online', BLENDED: 'Blended' };
-/* The batch's flag, as its page shows it. */
-const statusOf = (run: { status: string; ready: boolean }) =>
-  run.status === 'ONGOING' ? 'Ongoing' : run.status === 'ENDED' ? 'Ended' : run.ready ? 'Ready to start' : 'Not started';
+/* The batch's execution status, as its page shows it. */
+const EXECUTION: Record<BatchExecution, string> = {
+  NOT_STARTED: 'Batch Created',
+  READY: 'Ready to Start',
+  SCHEDULED: 'Batch Scheduled',
+  ONGOING: 'Batch Ongoing',
+  END_DUE: 'End Date Reached',
+  ENDED: 'Batch Ended',
+};
+const statusOf = (run: { execution: BatchExecution }) => EXECUTION[run.execution];
 /* Where its students are, as the batch page counts them; a place with none is left out. */
 const PLACES = [
   ['AUDITOR', 'Sent back to the Auditor'],
@@ -89,7 +96,7 @@ const BATCH_HEADINGS = [
   'Students',
   'Places left',
   'Capacity',
-  'Status',
+  'Batch Execution Status',
   'Where the students are',
   'Rejected students',
   'Approved by COEP',
@@ -153,7 +160,7 @@ export async function batchesPdf(q: BatchListQuery, user: PanelUser, as: FinalSh
       'Centre',
       'Technology',
       { label: 'Students', weight: 7 },
-      'Status',
+      'Batch Execution Status',
       'Where the students are',
       { label: 'Start date', weight: 8 },
       { label: 'End date', weight: 8 },

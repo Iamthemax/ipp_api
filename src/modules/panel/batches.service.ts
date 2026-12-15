@@ -23,7 +23,7 @@ import {
   type CandidateRow,
 } from './batches.repository';
 import type { FinalShownAs } from '../../program/final-view';
-import type { BatchListQuery, BatchRunBody, BatchStartBody, CreateBatchBody, UpdateBatchBody } from './batches.schemas';
+import type { BatchExecution, BatchListQuery, BatchRunBody, BatchStartBody, CreateBatchBody, UpdateBatchBody } from './batches.schemas';
 import { actor, people } from './common';
 import { confirmIdentity } from './users.service';
 
@@ -107,8 +107,26 @@ export function endsFrom(b: Pick<BatchRow, 'started_at' | 'ended_at' | 'start_da
   return b.end_date ?? (b.start_date ? dayAfter(b.start_date) : today(b.started_at));
 }
 
+/*
+ * The batch's execution status, from whether it was started and ended and its dates, where the program is run (today): the
+ * list filters by the same rule (batches.repository.ts executionSql). A started batch is SCHEDULED before its start date and
+ * END_DUE from its end date (endsFrom: the first day it may be ended) until the Auditor ends it.
+ */
+export function executionStatus(
+  b: Pick<BatchRow, 'started_at' | 'ended_at' | 'start_date' | 'end_date'>,
+  ready: boolean,
+  day: string = today(),
+): BatchExecution {
+  if (b.ended_at) return 'ENDED';
+  if (!b.started_at) return ready ? 'READY' : 'NOT_STARTED';
+  if (b.start_date && day < b.start_date) return 'SCHEDULED';
+  return day >= endsFrom(b)! ? 'END_DUE' : 'ONGOING';
+}
+
 const runDto = (b: BatchRow, p: BatchProgress) => ({
   status: runStatus(b),
+  /* Its execution status (executionStatus), as the Batches list and the batch page show it. */
+  execution: executionStatus(b, allApproved(p)),
   /* Every student in it now final approved (at least one); its size does not count. */
   ready: allApproved(p),
   ready_reason: notReady(b, p),

@@ -48,6 +48,7 @@ describe('starting and ending a batch', () => {
     let b = await runOf();
     expect(b.run).toEqual({
       status: 'NOT_STARTED',
+      execution: 'NOT_STARTED',
       ready: false,
       ready_reason: 'A batch starts once every student of it is final approved: 1 of 2 are now.',
       started_at: null,
@@ -186,6 +187,41 @@ describe('starting and ending a batch', () => {
     expect((await start(dates({}, viewer), viewer.token)).status).toBe(403);
     expect((await end()).status).toBe(409);
     expect((await runOf()).runs).toEqual([]);
+  });
+
+  it('shows its execution status from its dates, and the list filters by the same rule', async () => {
+    const listed = async (status: string) =>
+      ((await get(`/manage/batches?status=${status}`, admin.token)).body.data as { id: string }[]).map((x) => x.id);
+    const is = async (execution: string) => {
+      expect((await runOf()).run.execution).toBe(execution);
+      expect(await listed(execution)).toEqual([batchId]);
+      for (const other of ['NOT_STARTED', 'READY', 'SCHEDULED', 'ONGOING', 'END_DUE', 'ENDED'].filter((s) => s !== execution))
+        expect(await listed(other)).toEqual([]);
+    };
+    /* Batch Created, then Ready to Start once every student is final approved. */
+    await is('NOT_STARTED');
+    await setStage(pending, 'APPROVED');
+    await is('READY');
+    /* Started with a start date still to come: Scheduled. */
+    expect((await start(dates({ start_date: plus(today(), 2), end_date: plus(today(), 30) }))).status).toBe(200);
+    await is('SCHEDULED');
+    /* From its start date to the day before its end date: Ongoing. */
+    await pool.query(`UPDATE batches SET start_date = $2, end_date = $3 WHERE id = $1`, [batchId, today(), plus(today(), 1)]);
+    await is('ONGOING');
+    /* Its end date reached, not ended: End Date Reached; also past it. */
+    await pool.query(`UPDATE batches SET start_date = $2, end_date = $3 WHERE id = $1`, [batchId, plus(today(), -10), today()]);
+    await is('END_DUE');
+    await pool.query(`UPDATE batches SET end_date = $2 WHERE id = $1`, [batchId, plus(today(), -3)]);
+    await is('END_DUE');
+    /* Started without an end date (before the start asked for one): from the day after its start date. */
+    await pool.query(`UPDATE batches SET start_date = $2, end_date = NULL WHERE id = $1`, [batchId, today()]);
+    await is('ONGOING');
+    await pool.query(`UPDATE batches SET start_date = $2 WHERE id = $1`, [batchId, plus(today(), -1)]);
+    await is('END_DUE');
+    /* Ended by the Auditor: Batch Ended. */
+    await pool.query(`UPDATE batches SET start_date = $2, end_date = $3 WHERE id = $1`, [batchId, plus(today(), -10), plus(today(), -1)]);
+    expect((await end()).status).toBe(200);
+    await is('ENDED');
   });
 
   it('keeps the history as it was written', async () => {

@@ -8,7 +8,13 @@ import { pdfLayout } from './students.schemas';
 export const batchParams = z.object({ id: uuid() });
 
 /* The Batches list's filters (GET /manage/batches); a blank value is the same as none. */
-export const BATCH_STATUSES = ['NOT_STARTED', 'READY', 'ONGOING', 'ENDED'] as const;
+/*
+ * The batch's execution status (batches.service.ts executionStatus): NOT_STARTED (Batch Created) and READY (every student
+ * final approved) before the start; SCHEDULED (started, its start date still to come), ONGOING (from its start date to the day
+ * before its end date), END_DUE (its end date reached, not ended yet) after it; ENDED once the Auditor ended it.
+ */
+export const BATCH_STATUSES = ['NOT_STARTED', 'READY', 'SCHEDULED', 'ONGOING', 'END_DUE', 'ENDED'] as const;
+export type BatchExecution = (typeof BATCH_STATUSES)[number];
 export const BATCH_CAPACITIES = ['COMPLETE', 'NOT_FULL'] as const;
 /* Where students of the batch are now: an officer level, final approved, or sent back to the Auditor. */
 export const BATCH_PLACES = ['DIVISION', 'COEP', 'HEAD_OFFICE', 'ADMIN', 'APPROVED', 'AUDITOR'] as const;
@@ -20,8 +26,8 @@ const filterDay = (message: string) =>
 const filterId = (label: string) => z.preprocess(blankAsMissing, uuid(label).optional());
 
 /*
- * Search, then: the batch's centre, district, technology and delivery mode; its status (Not started, Ready to start = every
- * student final approved, Ongoing, Ended); full or not; where its students are (at least one there); with rejected students
+ * Search, then: the batch's centre, district, technology and delivery mode; its execution status (BATCH_STATUSES, worked out
+ * from its dates and whether it was started and ended); full or not; where its students are (at least one there); with rejected students
  * or none; the day it was created and its start date, from / to (both days included).
  */
 export const batchListQuery = panelListQuery(['createdAt', 'name'] as const)

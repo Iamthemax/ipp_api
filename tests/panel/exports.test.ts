@@ -212,10 +212,10 @@ describe('The Batches list as Excel and PDF (GET /manage/batches/export.*)', () 
     expect(book.disposition).toMatch(DATED('IPP_Batches', 'xlsx'));
     const { head, rows } = book.sheet('Batches');
     expect(head.slice(0, 4)).toEqual(['Sr. No.', 'Batch code', 'Batch name', 'District']);
-    expect(head).toEqual(expect.arrayContaining(['Status', 'Where the students are', 'Start date', 'Created by']));
+    expect(head).toEqual(expect.arrayContaining(['Batch Execution Status', 'Where the students are', 'Start date', 'Created by']));
     /* Page and limit are not used: every batch, in the list's order. */
     expect(rows.map((r) => r['Batch name'])).toEqual(['Nashik Batch 1', 'Nashik Batch 2', 'Pune Batch 1']);
-    expect(rows[0]).toMatchObject({ 'Sr. No.': '1', Centre: 'Nashik Center', 'Batch size': '3', Students: '1', 'Places left': '2', Status: 'Not started' });
+    expect(rows[0]).toMatchObject({ 'Sr. No.': '1', Centre: 'Nashik Center', 'Batch size': '3', Students: '1', 'Places left': '2', 'Batch Execution Status': 'Batch Created' });
     expect(rows[0]!['Where the students are']).toBe('With Divisional Officer: 1');
     expect(rows[0]!['Created at']).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
 
