@@ -650,7 +650,7 @@ describe('GET /manage/batches', () => {
       `UPDATE batches SET technology_id = $2, delivery_mode = 'BLENDED', start_date = '2027-01-05', created_at = '2026-11-10T23:30:00+05:30' WHERE id = $1`,
       [sentBack, t02],
     );
-    await pool.query(`UPDATE batches SET start_date = '2026-12-01', started_at = now() - interval '2 days' WHERE id = $1`, [ongoing]);
+    await pool.query(`UPDATE batches SET start_date = '2026-12-01', end_date = '2099-12-31', started_at = now() - interval '2 days' WHERE id = $1`, [ongoing]);
     await pool.query(`UPDATE batches SET started_at = now() - interval '3 days', ended_at = now() WHERE id = $1`, [ended]);
 
     const found = async (q: string, token = admin.token) => {

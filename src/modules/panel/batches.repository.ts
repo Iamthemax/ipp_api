@@ -1,5 +1,6 @@
 import { centreSql, type Centres } from '../../program/scope';
 import { env } from '../../config/env';
+import { today } from '../../lib/dates';
 import { one, pool, rows, type Db } from '../../db/pool';
 import type { FinalShownAs } from '../../program/final-view';
 import { contains, offset } from '../../lib/paging';
@@ -64,12 +65,16 @@ const LAST_MOVE = `(SELECT e.action FROM approval_events e WHERE e.application_i
                     ORDER BY e.seq DESC LIMIT 1)`;
 /* Every student in it now is final approved (at least one): it may start (batches.service.ts runDto). */
 const ALL_APPROVED = `(EXISTS (SELECT 1 ${MEMBERS}) AND NOT EXISTS (SELECT 1 ${MEMBERS} AND p.approval_stage IS DISTINCT FROM 'APPROVED'))`;
-const STATUS_SQL: Record<NonNullable<BatchListQuery['status']>, string> = {
-  NOT_STARTED: `b.started_at IS NULL AND b.ended_at IS NULL AND NOT ${ALL_APPROVED}`,
-  READY: `b.started_at IS NULL AND b.ended_at IS NULL AND ${ALL_APPROVED}`,
-  ONGOING: `b.started_at IS NOT NULL AND b.ended_at IS NULL`,
-  ENDED: `b.ended_at IS NOT NULL`,
-};
+/*
+ * The batch's execution status on a day (`day`, `zone`: SQL values), by the rule of batches.service.ts executionStatus; a
+ * started batch may be ended from its end date, else the day after its start date, else the day it was started (endsFrom).
+ */
+const executionSql = (day: string, zone: string) => `CASE
+    WHEN b.ended_at IS NOT NULL THEN 'ENDED'
+    WHEN b.started_at IS NULL THEN CASE WHEN ${ALL_APPROVED} THEN 'READY' ELSE 'NOT_STARTED' END
+    WHEN b.start_date > ${day} THEN 'SCHEDULED'
+    WHEN ${day} >= coalesce(b.end_date, b.start_date + 1, (b.started_at AT TIME ZONE ${zone})::date) THEN 'END_DUE'
+    ELSE 'ONGOING' END`;
 
 /*
  * The batches of the user's centres (program/scope.ts), searched and filtered (batches.schemas.ts batchListQuery). `as` = what
@@ -92,7 +97,7 @@ export async function findBatches(
   if (q.district_id) where += ` AND b.district_id = ${add(q.district_id)}`;
   if (q.technology_id) where += ` AND b.technology_id = ${add(q.technology_id)}`;
   if (q.delivery_mode) where += ` AND b.delivery_mode = ${add(q.delivery_mode)}`;
-  if (q.status) where += ` AND ${STATUS_SQL[q.status]}`;
+  if (q.status) where += ` AND (${executionSql(`${add(today())}::date`, add(env.APP_TIMEZONE))}) = ${add(q.status)}`;
   if (q.capacity) where += ` AND (SELECT count(*) ${MEMBERS}) ${q.capacity === 'COMPLETE' ? '>=' : '<'} b.size`;
   if (q.place) {
     /* Not shown final approval: "Final approved" is not a choice, and the last officer level holds them too. */
