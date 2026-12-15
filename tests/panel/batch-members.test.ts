@@ -11,11 +11,14 @@ import { applicationRow, audits, get, post, setBatchSize, setStage, UNKNOWN_ID }
  * starts once every student in it now is final approved, however many of its size that is.
  */
 let admin: TestPanelUser;
+/* Starts the batches: the Super Admin does not (batch-runs.test.ts). */
+let auditor: TestPanelUser;
 let viewer: TestPanelUser;
 let centre: string;
 beforeEach(async () => {
   await resetDatabase();
   admin = await makePanelUser('ADMIN', { name: 'Program Auditor' });
+  auditor = await makePanelUser('CENTRE', { name: 'Centre Auditor' });
   viewer = await makePanelUser('VIEWER');
   centre = await makeCentre({ name: 'Nashik Center' });
 });
@@ -24,7 +27,7 @@ afterAll(closeDatabase);
 const batchOf = async (id: string) => (await get(`/manage/batches/${id}`, admin.token)).body.data;
 const add = (id: string, ids: string[], token = admin.token) => post(`/manage/batches/${id}/members`, token, { ids });
 const start = (id: string) =>
-  post(`/manage/batches/${id}/start`, admin.token, { email: admin.email, password: PASSWORD, start_date: today(), end_date: '2099-12-31' });
+  post(`/manage/batches/${id}/start`, auditor.token, { email: auditor.email, password: PASSWORD, start_date: today(), end_date: '2099-12-31' });
 const waiting = () => makeApplication('BATCH', { centre, by: admin });
 const outbox = () => rows<{ kind: string; batch_id: string; application_id: string | null }>(`SELECT kind, batch_id, application_id FROM link_outbox ORDER BY seq`);
 
