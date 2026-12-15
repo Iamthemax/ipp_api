@@ -118,6 +118,8 @@ const ENDPOINTS: Row[] = [
   ['post', '/manage/applicants/:id/draft/submit', 'panel', 'students.create'],
   ['get', '/manage/settings/registration', 'panel', null],
   ['put', '/manage/settings/registration', 'super', null],
+  ['get', '/manage/settings/apply-now', 'super', null],
+  ['put', '/manage/settings/apply-now', 'super', null],
 ];
 const declared = () => panelApis.flatMap((a) => a.endpoints);
 const address = (path: string, ids: { id?: string; centreId?: string } = {}) =>
@@ -142,10 +144,10 @@ beforeAll(async () => {
 afterAll(closeDatabase);
 
 describe('who may call the panel', () => {
-  it('has the 107 endpoints of the panel, each with its guard, permissions and scope', () => {
+  it('has the 109 endpoints of the panel, each with its guard, permissions and scope', () => {
     const shown = (list: Row[]) => list.map((e) => JSON.stringify(e.slice(0, 4).concat(e[4] ? [e[4]] : []))).sort();
     expect(shown(declared().map((e) => [e.method, e.path, e.auth, e.can ?? null, e.scope] as Row))).toEqual(shown(ENDPOINTS));
-    expect(ENDPOINTS).toHaveLength(107);
+    expect(ENDPOINTS).toHaveLength(109);
   });
 
   it.each(ENDPOINTS.filter(([, , auth]) => auth !== 'public'))('%s %s needs a panel session', async (method, path) => {

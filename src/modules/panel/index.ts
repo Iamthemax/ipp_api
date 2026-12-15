@@ -1,5 +1,6 @@
 import type { Api } from '../../http/api';
 import { activityApi } from './activity.routes';
+import { applyNowApi } from './apply-now.routes';
 import { approvalApi } from './approval.routes';
 import { batchRemovalsApi } from './batch-removals.routes';
 import { batchesApi } from './batches.routes';
@@ -36,4 +37,5 @@ export const panelApis: Api[] = [
   settingsApi,
   officerApi,
   centreFormApi,
+  applyNowApi,
 ];
