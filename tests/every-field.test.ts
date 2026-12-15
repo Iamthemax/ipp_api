@@ -66,9 +66,16 @@ async function toBatch(accountId: string, centre: string) {
     );
   expect((await panel('post', `/applicants/${accountId}/approve`, { reason: 'Every document checked' })).status).toBe(200);
   expect((await panel('put', `/centres/${centre}/settings/batch`, { size: 1 })).status).toBe(200);
-  /* A batch names its technology (required since the technology master). */
+  /* A batch names its technology (required since the technology master) and its start and end dates (required on create). */
   const technology = await optionId('TECHNOLOGY', 'T01');
-  const res = await panel('post', '/batches', { name: `Batch ${accountId.slice(0, 8)}`, centre_id: centre, ids: [accountId], technology });
+  const res = await panel('post', '/batches', {
+    name: `Batch ${accountId.slice(0, 8)}`,
+    centre_id: centre,
+    ids: [accountId],
+    technology,
+    start_date: '2027-01-04',
+    end_date: '2027-04-03',
+  });
   expect([res.status, res.body.message]).toEqual([201, expect.any(String)]);
   return res.body.data as { district: { name: string }; members: { name: string }[] };
 }
