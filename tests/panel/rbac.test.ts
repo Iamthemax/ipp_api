@@ -41,6 +41,8 @@ const create = async (students: string[], over: object = {}, token = local.token
     name: `Batch ${Math.random().toString(36).slice(2, 8)}`,
     centre_id: mine,
     ids: students,
+    start_date: '2027-01-04',
+    end_date: '2027-04-04',
     technology: await optionId('TECHNOLOGY', 'T01'),
     ...over,
   });

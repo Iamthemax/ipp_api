@@ -74,15 +74,33 @@ const schedule = {
 
 const name = content('Batch name', BATCH_NAME_MAX, 2);
 
+/* A day (YYYY-MM-DD) that must be given. */
+const requiredDay = (label: string) =>
+  z
+    .string({ required_error: `${label} is required`, invalid_type_error: `Enter a valid ${label.toLowerCase()}` })
+    .trim()
+    .min(1, `${label} is required`)
+    .refine(isDate, `Enter a valid ${label.toLowerCase()}`);
+
+/* The end date after the start date (when both are valid days). */
+const endAfterStart = (b: { start_date: string; end_date: string }, ctx: z.RefinementCtx) => {
+  if (isDate(b.start_date) && isDate(b.end_date) && b.end_date <= b.start_date)
+    ctx.addIssue({ code: 'custom', path: ['end_date'], message: 'End date must be after the start date' });
+};
+
+/* A new batch: its start and end dates must be given (null or blank = not given); on edit (below) they stay optional. */
 export const createBatchBody = z
   .object({
     name,
     centre_id: uuid('Centre'),
     ids: studentIds({ max: BATCH_SIZE.MAX, twice: 'Each student may be listed only once', list: 'Students must be a list' }),
     ...schedule,
+    start_date: z.preprocess(nothingToMissing, requiredDay('Start date')),
+    end_date: z.preprocess(nothingToMissing, requiredDay('End date')),
     technology: z.string({ required_error: NO_TECHNOLOGY, invalid_type_error: NO_TECHNOLOGY }).uuid(NO_TECHNOLOGY),
   })
-  .strict();
+  .strict()
+  .superRefine(endAfterStart);
 export type CreateBatchBody = z.infer<typeof createBatchBody>;
 
 /* Add Candidates: approved students waiting for a batch, at most the batch's free places (the service checks). */
@@ -109,13 +127,6 @@ const runConfirmation = {
     .min(1, 'Password is required')
     .max(200, 'Password must be at most 200 characters'),
 };
-/* A day (YYYY-MM-DD) that must be given. */
-const requiredDay = (label: string) =>
-  z
-    .string({ required_error: `${label} is required`, invalid_type_error: `Enter a valid ${label.toLowerCase()}` })
-    .trim()
-    .min(1, `${label} is required`)
-    .refine(isDate, `Enter a valid ${label.toLowerCase()}`);
 
 /*
  * Starting a batch: the confirmation, and the batch's From and To dates (days, no time). The From date is today or later
@@ -124,10 +135,7 @@ const requiredDay = (label: string) =>
 export const batchStartBody = z
   .object({ ...runConfirmation, start_date: requiredDay('Start date'), end_date: requiredDay('End date') })
   .strict()
-  .superRefine((b, ctx) => {
-    if (isDate(b.start_date) && isDate(b.end_date) && b.end_date <= b.start_date)
-      ctx.addIssue({ code: 'custom', path: ['end_date'], message: 'End date must be after the start date' });
-  });
+  .superRefine(endAfterStart);
 export type BatchStartBody = z.infer<typeof batchStartBody>;
 
 /*
