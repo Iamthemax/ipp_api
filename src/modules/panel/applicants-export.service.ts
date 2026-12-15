@@ -9,8 +9,8 @@ import { SHEET_MAX_ROWS, xlsxBook, type Sheet, type SheetRow } from '../../lib/x
 import { STAGE_NAME, STAGE_STATUS, STAGES, type MoveAction, type StagePoint } from '../../program/constants';
 import { fieldText, namesOf } from '../../program/form';
 import { loadProgram, type Program, type ProgramDocument, type ProgramField } from '../../program/masters';
-import { aadhaarForExport, formOf, type Application } from './common';
-import { checkPdfSize, isContactField, studentFilterLine, tableOf, type PdfLayout } from './export-common';
+import { aadhaarInFull, formOf, type Application } from './common';
+import { checkPdfSize, studentFilterLine, tableOf, type PdfLayout } from './export-common';
 import { statusName } from './follow-ups.service';
 import { allStudents, type ScopedListQuery, type StudentRow } from './students.repository';
 import type { StudentListQuery } from './students.schemas';
@@ -21,7 +21,7 @@ import type { StudentListQuery } from './students.schemas';
  * sheets:
  *  - Applicants: one row per student: the registration fields (Masters → Form fields: every active field, and a switched-off one
  *    an exported student answered, under its current label and in its order, read as the student's page shows them, the
- *    Aadhaar number in full, as every export has it; mobile numbers and e-mails only with "Students: Export"), then how far the
+ *    Aadhaar number, mobile numbers and e-mails in full, for every user who may export the list), then how far the
  *    form got and where its approval is, and the latest follow-up.
  *  - Documents: per student, every document asked for now (Masters → Documents) and any other one the student uploaded: whether
  *    it is uploaded, whether the Auditor verified it, when and by whom. Never a file's name, address, path or content.
@@ -287,9 +287,9 @@ const sheet = (name: string, header: string[], body: string[][]): Sheet => {
 /*
  * Each student's answers as their page shows them, by field key (the Aadhaar number in full, as every export has it); the
  * account's name, e-mail and mobile when the form has none. The fields: every active one, and a switched-off one some exported
- * student answered, in the form's order; mobile numbers and e-mails only with `contact` (students.export).
+ * student answered, in the form's order (mobile numbers and e-mails too, for every user who may export).
  */
-function answersOf(data: Snapshot, contact: boolean): { texts: Map<string, string>[]; fields: ProgramField[] } {
+function answersOf(data: Snapshot): { texts: Map<string, string>[]; fields: ProgramField[] } {
   const { program } = data;
   const texts = data.students.map((s) => {
     const p = data.forms.get(s.id);
@@ -302,7 +302,7 @@ function answersOf(data: Snapshot, contact: boolean): { texts: Map<string, strin
       centre: data.centres.get((form.centre_id ?? '').toLowerCase()) ?? null,
       district: data.districts.get((form.district_id ?? '').toLowerCase()) ?? null,
     });
-    const aadhaar = aadhaarForExport(p?.id ? p : null);
+    const aadhaar = aadhaarInFull(p?.id ? p : null);
     return new Map(
       program.fields.map((f) => {
         const v = fieldText(program, f, form, names, aadhaar).trim();
@@ -310,9 +310,7 @@ function answersOf(data: Snapshot, contact: boolean): { texts: Map<string, strin
       }),
     );
   });
-  const fields = program.fields.filter(
-    (f) => ((f.isActive && !f.isDeleted) || texts.some((t) => t.get(f.key))) && (contact || !isContactField(f)),
-  );
+  const fields = program.fields.filter((f) => (f.isActive && !f.isDeleted) || texts.some((t) => t.get(f.key)));
   return { texts, fields };
 }
 
@@ -540,7 +538,7 @@ function workbook(data: Snapshot, admin: boolean, { texts, fields }: ReturnType<
 /* ------------------------------------------------------------------------------------------------------------------- pdf */
 
 /* The PDF list: a row per student, the main columns (all of them are in the workbook). */
-function listRows(data: Snapshot, { texts, fields }: ReturnType<typeof answersOf>, contact: boolean) {
+function listRows(data: Snapshot, { texts, fields }: ReturnType<typeof answersOf>) {
   const has = (key: string) => fields.some((f) => f.key === key);
   const aadhaar = has('aadhaar_number');
   const educational = has('educational_status');
@@ -548,7 +546,7 @@ function listRows(data: Snapshot, { texts, fields }: ReturnType<typeof answersOf
     { label: '#', weight: 3 },
     'Registration ID',
     'Name',
-    ...(contact ? ['Mobile'] : []),
+    'Mobile',
     ...(aadhaar ? ['Aadhaar'] : []),
     'District',
     'Centre',
@@ -562,7 +560,7 @@ function listRows(data: Snapshot, { texts, fields }: ReturnType<typeof answersOf
     String(i + 1),
     text(s.registration_code),
     text(s.full_name),
-    ...(contact ? [text(texts[i]!.get('mobile_number') || s.mobile)] : []),
+    text(texts[i]!.get('mobile_number') || s.mobile),
     ...(aadhaar ? [text(texts[i]!.get('aadhaar_number'))] : []),
     text(s.district ?? texts[i]!.get('district_id')),
     text(s.centre),
@@ -626,13 +624,12 @@ function detailRecords(data: Snapshot, admin: boolean, { texts, fields }: Return
 export const TOO_MANY_ROWS = 'There are more rows than one Excel sheet can hold. Narrow the filters and export again.';
 
 /*
- * The list (or with trash, the Trash) as `user` may see it, read in one snapshot. contact: mobile numbers and e-mails, only for
- * those with "Students: Export" (the Trash is also exported by those who may only delete and restore).
+ * The list (or with trash, the Trash) as `user` may see it, read in one snapshot, mobile numbers and e-mails included for
+ * everyone who may export it (the Trash also by those who may only delete and restore).
  */
 async function load(q: StudentListQuery, user: PanelUser, trash: boolean) {
   /* Batch changes and history clears: only for those who may make them. */
   const admin = can(user, 'batch_changes.manage');
-  const contact = can(user, 'students.export');
   /* The final approval only for those who see it (program/final-view.ts): else as still with the last officer. */
   const as = await finalShownAs(user);
   const { data, filters } = await transaction(async (db) => {
@@ -642,7 +639,7 @@ async function load(q: StudentListQuery, user: PanelUser, trash: boolean) {
     const data = shownSnapshot(await snapshot(db, { ...q, final, centres: user.centres, finalAs: as }, admin, trash), as);
     return { data, filters: await studentFilterLine({ ...q, final }, db) };
   });
-  return { data, admin, contact, filters, answers: answersOf(data, contact) };
+  return { data, admin, filters, answers: answersOf(data) };
 }
 
 const baseName = (trash: boolean) => (trash ? 'IPP_Trash' : 'IPP_All_Applicants');
@@ -666,19 +663,19 @@ export async function applicantsPdf(
   layout: PdfLayout,
   { trash = false }: { trash?: boolean } = {},
 ): Promise<{ fileName: string; data: Buffer }> {
-  const { data, admin, contact, filters, answers } = await load(q, user, trash);
+  const { data, admin, filters, answers } = await load(q, user, trash);
   checkPdfSize(data.students.length, layout);
   const title = trash ? 'Student tracking: Trash' : 'Student tracking';
   if (layout === 'details') {
     const records = detailRecords(data, admin, answers);
     return { fileName: `${baseName(trash)}_Details_${today()}.pdf`, data: await detailsPdf({ title: `${title} (details)`, lines: [filters], records }) };
   }
-  const table = listRows(data, answers, contact);
+  const table = listRows(data, answers);
   return { fileName: `${baseName(trash)}_${today()}.pdf`, data: await listPdf({ title, lines: [filters], tables: [table] }) };
 }
 
 /* For tests: the rows of the PDF list and the records of the PDF details, as they would be drawn. */
 export async function applicantsPdfModel(q: StudentListQuery, user: PanelUser, { trash = false }: { trash?: boolean } = {}) {
-  const { data, admin, contact, filters, answers } = await load(q, user, trash);
-  return { filters, list: listRows(data, answers, contact), details: detailRecords(data, admin, answers) };
+  const { data, admin, filters, answers } = await load(q, user, trash);
+  return { filters, list: listRows(data, answers), details: detailRecords(data, admin, answers) };
 }

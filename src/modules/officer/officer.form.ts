@@ -2,7 +2,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Response } from 'express';
 import { one, rows, type Db } from '../../db/pool';
 import { AppError } from '../../http/errors';
-import { maskAadhaar } from '../../lib/aadhaar';
+import { aadhaarInFull } from '../panel/common';
 import { logger } from '../../lib/logger';
 import type { DocumentKind, FieldType, Form, Step } from '../../program/constants';
 import { documentChecks, documentList, storedFiles } from '../../program/document-checks';
@@ -12,7 +12,8 @@ import { storage } from '../../services/storage';
 
 /*
  * A form of a batch as the officers' screens show it: the fields as the student filled them in, the documents with their
- * checks, and the Auditor's corrections. The Aadhaar number is never in it, only its last four digits.
+ * checks, and the Auditor's corrections. The Aadhaar number in full, as every login of the panel sees it (panel/common.ts
+ * aadhaarInFull).
  */
 export interface OfficerForm {
   id: string;
@@ -21,7 +22,7 @@ export interface OfficerForm {
   name: string;
   email: string;
   mobile_number: string;
-  aadhaar_masked: string | null;
+  aadhaar: string | null;
   district: string | null;
   category: string | null;
   centre: string | null;
@@ -52,6 +53,7 @@ const EDITS = 50;
 interface FormData {
   id: string;
   data: Record<string, unknown>;
+  aadhaar_enc: Buffer | null;
   aadhaar_last4: string | null;
   registration_code: string;
   registration_number: string | null;
@@ -74,7 +76,7 @@ function scoreText(text: string, form: Form): string {
 async function formOf(db: Db, program: Program, p: FormData): Promise<OfficerForm> {
   const form = storedForm(program, p.data);
   if (program.field('email')?.isActive) form.email ||= p.email;
-  const masked = maskAadhaar(p.aadhaar_last4);
+  const aadhaar = aadhaarInFull(p);
   const names = await referenceNames(program, form, db);
   const files = await storedFiles(program, p.id, db);
   const check = await documentChecks(p.id, db);
@@ -92,7 +94,7 @@ async function formOf(db: Db, program: Program, p: FormData): Promise<OfficerFor
     name: p.full_name,
     email: p.email,
     mobile_number: p.mobile,
-    aadhaar_masked: masked,
+    aadhaar,
     district: names.district,
     category: names.caste,
     centre: names.centre,
@@ -101,7 +103,7 @@ async function formOf(db: Db, program: Program, p: FormData): Promise<OfficerFor
     auditor_approved_at: p.approved_at,
     auditor_approved_by: p.approved_by,
     auditor_approval_reason: p.approved_at ? p.approval_reason : null,
-    fields: viewFields(program, form, names, masked)
+    fields: viewFields(program, form, names, aadhaar)
       .filter((f) => applies(f.key, (key) => form[key] ?? ''))
       .map(({ key, step, label_en, label_mr, type, text }) => ({
         key,
@@ -134,7 +136,7 @@ async function formOf(db: Db, program: Program, p: FormData): Promise<OfficerFor
 /* One form of a batch as the officers see it: its fields, documents and the Auditor's corrections. */
 export async function formOfBatch(db: Db, id: string): Promise<OfficerForm | null> {
   const p = await one<FormData>(
-    `SELECT p.id, p.data, p.aadhaar_last4, p.registration_code, p.registration_number, p.submitted_at, p.approved_at,
+    `SELECT p.id, p.data, p.aadhaar_enc, p.aadhaar_last4, p.registration_code, p.registration_number, p.submitted_at, p.approved_at,
             u.name AS approved_by, a.full_name, a.email, a.mobile,
             (SELECT e.reason FROM approval_events e
              WHERE e.application_id = p.id AND e.action = 'APPROVE' AND e.from_stage = 'AUDITOR' AND e.cleared_at IS NULL

@@ -485,7 +485,7 @@ describe('Export to Excel of the student list (GET /manage/applicants/export.xls
     });
     expect(Object.values(r)).toContain('+cmd|calc');
     expect(Object.values(r)).toContain('@SUM(A1)');
-    /* The whole Aadhaar number, as every export has it (the screens keep it masked). */
+    /* The whole Aadhaar number, as every export and every panel screen has it. */
     expect(Object.values(r)).toContain(s.aadhaar);
     expect(book.xml).not.toContain(`XXXX-XXXX-${s.aadhaar.slice(-4)}`);
   });

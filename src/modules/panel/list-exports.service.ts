@@ -5,7 +5,6 @@ import { listPdf } from '../../lib/pdf';
 import { SHEET_MAX_ROWS, xlsxBook } from '../../lib/xlsx';
 import { STAGE_STATUS, type DeliveryMode } from '../../program/constants';
 import { shownBatch, type FinalShownAs } from '../../program/final-view';
-import { overviewFigures } from './overview.service';
 import { removalRecords } from './batch-removals.service';
 import type { RemovalListQuery } from './batch-removals.schemas';
 import type { BatchExecution, BatchListQuery } from './batches.schemas';
@@ -13,10 +12,10 @@ import { listBatches } from './batches.service';
 import { checkPdfSize, fileName, MISSING, sheetOf, tableOf } from './export-common';
 
 /*
- * The Excel and PDF of the lists that are not of students: the Batches list, the Batch removals records and the Super
- * Admin's Overview. Each is every row of the list as filtered on its page (not only the page in view), read the way the page
- * reads it, with the same rights: a batch of another centre or a record the Super Admin switched off is never in it. Nothing
- * is written, not even a log of the download.
+ * The Excel and PDF of the lists that are not of students: the Batches list and the Batch removals records. Each is every
+ * row of the list as filtered on its page (not only the page in view), read the way the page reads it, with the same rights:
+ * a batch of another centre or a record the Super Admin switched off is never in it. Nothing is written, not even a log of
+ * the download.
  */
 
 /* Every row of a list: its page reads them a page at a time, its file all at once (an Excel sheet holds at most this many). */
@@ -222,35 +221,4 @@ export async function removalsPdf(q: RemovalListQuery, user: PanelUser): Promise
   );
   const data = await listPdf({ title: 'Batch removals', lines: [`${body.length} record${body.length === 1 ? '' : 's'}`], tables: [table] });
   return { fileName: fileName('IPP_Batch_Removals', today(), 'pdf'), data };
-}
-
-/* ------------------------------------------------------------------------------------------------------------- overview */
-
-/* The Overview's figures as tables: centres, users and roles, users by role, students by centre. */
-async function overviewTables() {
-  const f = await overviewFigures();
-  const totals: string[][] = [
-    ['Centres', String(f.centres.total), String(f.centres.active), String(f.centres.inactive)],
-    ['Users', String(f.users.total), String(f.users.active), String(f.users.inactive)],
-    ['Roles', String(f.roles.total), String(f.roles.active), String(f.roles.total - f.roles.active)],
-  ];
-  const byRole = f.users_by_role.map((r) => [r.name, String(r.count)]);
-  const byCentre = f.students_by_centre.map((c) => [c.name ?? 'No centre yet', text(c.code), String(c.count)]);
-  return {
-    totals: { title: 'Totals', header: ['What', 'Total', 'Active', 'Inactive'], rows: totals },
-    byRole: { title: 'Users by role', header: ['Role', 'Users'], rows: byRole },
-    byCentre: { title: 'Students by centre', header: ['Centre', 'Centre code', 'Students'], rows: byCentre },
-  };
-}
-
-export async function overviewExcel(): Promise<ExportFile> {
-  const t = await overviewTables();
-  const data = await xlsxBook([t.totals, t.byRole, t.byCentre].map((s) => sheetOf(s.title, s.header, s.rows)));
-  return { fileName: fileName('IPP_Overview', today(), 'xlsx'), data };
-}
-
-export async function overviewPdf(): Promise<ExportFile> {
-  const t = await overviewTables();
-  const tables = [t.totals, t.byRole, t.byCentre].map((s) => tableOf(s.header, s.rows, s.title));
-  return { fileName: fileName('IPP_Overview', today(), 'pdf'), data: await listPdf({ title: 'Overview', tables }) };
 }

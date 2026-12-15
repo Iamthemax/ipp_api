@@ -27,7 +27,7 @@ import { filterChoices, filterDto, type EducationalStatus } from '../../program/
 import { referenceNames, viewFields } from '../../program/form';
 import { loadProgram, shownName } from '../../program/masters';
 import {
-  aadhaarMasked,
+  aadhaarInFull,
   applicationOf,
   canEdit,
   formOf,
@@ -194,14 +194,14 @@ async function approvalOf(p: Application, as: FinalShownAs) {
 }
 
 /*
- * One student in full, at any stage: the form (the Aadhaar masked), its documents with their checks, where the approval is,
+ * One student in full, at any stage: the form (the Aadhaar number in full), its documents with their checks, where the approval is,
  * what the Auditor changed, and whether this account can change it. Without an application it reads as an empty draft.
  */
 export async function student(accountId: string, user: PanelUser) {
   const account = await studentAccount(accountId);
   const [program, p, as] = await Promise.all([loadProgram(), applicationOf(accountId), finalShownAs(user)]);
   const form = formOf(p, program);
-  const masked = aadhaarMasked(p);
+  const aadhaar = aadhaarInFull(p);
   if (program.field('email')?.isActive) form.email ||= account.email;
   const [names, files, check, rest, returned, rejection, clears] = await Promise.all([
     referenceNames(program, form),
@@ -234,10 +234,10 @@ export async function student(accountId: string, user: PanelUser) {
     registration: p?.registration_code
       ? { registration_id: p.registration_code, registration_number: p.registration_number }
       : null,
-    aadhaar_masked: masked,
+    aadhaar,
     form,
     display: names,
-    view_fields: viewFields(program, form, names, masked),
+    view_fields: viewFields(program, form, names, aadhaar),
     documents: documentList(program, files, check),
     ...rest,
     /* Not while the form is with the candidate to correct (program/returns): they change it then. */

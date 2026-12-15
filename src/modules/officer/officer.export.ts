@@ -1,26 +1,26 @@
 import { env } from '../../config/env';
 import { rows, transaction } from '../../db/pool';
-import { can, type PanelUser } from '../../http/auth';
+import type { PanelUser } from '../../http/auth';
 import { AppError } from '../../http/errors';
 import { today } from '../../lib/dates';
 import { detailsPdf, listPdf, type PdfRecord } from '../../lib/pdf';
 import { SHEET_MAX_ROWS, xlsxBook, type SheetRow } from '../../lib/xlsx';
 import { fieldText, namesOf } from '../../program/form';
 import { loadProgram, type ProgramDocument, type ProgramField } from '../../program/masters';
-import { aadhaarForExport, formOf, type Application } from '../panel/common';
-import { checkPdfSize, isContactField, tableOf, type PdfLayout } from '../panel/export-common';
+import { aadhaarInFull, formOf, type Application } from '../panel/common';
+import { checkPdfSize, tableOf, type PdfLayout } from '../panel/export-common';
 import { STAGE_LABELS, STAGES, type BatchStatus, type Stage } from './officer.access';
 import { officerRepository as repository, type ApplicationListRow, type BatchListRow, type EventRow } from './officer.repository';
-import type { DashboardQuery, ListApplicationsQuery, ListBatchesQuery } from './officer.schemas';
-import { accessNow, dashboard } from './officer.service';
+import type { ListApplicationsQuery, ListBatchesQuery } from './officer.schemas';
+import { accessNow } from './officer.service';
 
 /*
  * The officers' lists as Excel workbooks and PDFs: Applications and Batches, every row the list shows over all its pages,
- * with the same view, filters, search and order (page and limit are not used), and the dashboard's "By centre". The
+ * with the same view, filters, search and order (page and limit are not used). The
  * Applications also carry each form's answers (every active field, and a switched-off one some listed student answered) and
- * which documents are uploaded; the Aadhaar number in full, as every export has it; mobile numbers and e-mails only for a
- * user with "Students: Export" (students.export), which no officer's role has. Who decided by role alone for an officer, as on
- * the screen (portal hooks/useShowNames). Read only: nothing is written, not even a log of the download.
+ * which documents are uploaded; the Aadhaar number, mobile numbers and e-mails in full, for every user of these lists. Who
+ * decided by role alone for an officer, as on the screen (portal hooks/useShowNames). Read only: nothing is written, not even
+ * a log of the download.
  */
 
 const MISSING = '-';
@@ -154,7 +154,7 @@ interface FormRow extends Application {
 interface Forms {
   /* Each form's answers as its page shows them, by field key (the Aadhaar number in full). */
   texts: Map<string, Map<string, string>>;
-  /* Every active field, and a switched-off one some listed student answered, in the form's order (contact ones only with `contact`). */
+  /* Every active field, and a switched-off one some listed student answered, in the form's order. */
   fields: ProgramField[];
   /* The documents asked for now, and any other one a listed student uploaded, in their order. */
   documents: ProgramDocument[];
@@ -162,7 +162,7 @@ interface Forms {
 }
 
 /* The answers and uploads of the listed forms, read in one read-only snapshot. */
-async function formsOf(ids: string[], contact: boolean): Promise<Forms> {
+async function formsOf(ids: string[]): Promise<Forms> {
   return transaction(async (db) => {
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
     const [program, places, forms, files] = await Promise.all([
@@ -200,7 +200,7 @@ async function formsOf(ids: string[], contact: boolean): Promise<Forms> {
         centre: centres.get((form.centre_id ?? '').toLowerCase()) ?? null,
         district: districts.get((form.district_id ?? '').toLowerCase()) ?? null,
       });
-      const aadhaar = aadhaarForExport(p);
+      const aadhaar = aadhaarInFull(p);
       texts.set(
         p.id,
         new Map(
@@ -212,9 +212,7 @@ async function formsOf(ids: string[], contact: boolean): Promise<Forms> {
       );
     }
     const answered = [...texts.values()];
-    const fields = program.fields.filter(
-      (f) => ((f.isActive && !f.isDeleted) || answered.some((t) => t.get(f.key))) && (contact || !isContactField(f)),
-    );
+    const fields = program.fields.filter((f) => (f.isActive && !f.isDeleted) || answered.some((t) => t.get(f.key)));
     const uploaded = new Map<string, Set<string>>();
     for (const f of files) uploaded.set(f.application_id, (uploaded.get(f.application_id) ?? new Set()).add(f.document_code));
     const order = program.documentOrder();
@@ -231,8 +229,7 @@ async function applicationRows(user: PanelUser, q: ListApplicationsQuery) {
   const { access } = await accessNow(user);
   const { items, total } = await repository.listApplications(access, q, ALL);
   if (total > ALL.max) throw AppError.conflict(TOO_MANY_ROWS, 'EXPORT_TOO_LARGE');
-  const contact = can(user, 'students.export');
-  return { items, names: seesNames(user), contact, forms: await formsOf(items.map((r) => r.id), contact) };
+  return { items, names: seesNames(user), forms: await formsOf(items.map((r) => r.id)) };
 }
 const answer = (forms: Forms, id: string, key: string) => forms.texts.get(id)?.get(key) || MISSING;
 const hasDocument = (forms: Forms, id: string, code: string) => forms.uploaded.get(id)?.has(code) ?? false;
@@ -263,7 +260,7 @@ export async function applicationsExport(user: PanelUser, q: ListApplicationsQue
  * documents (details). IPP_Officer_Applications[_Details]_YYYY-MM-DD.pdf.
  */
 export async function applicationsPdf(user: PanelUser, q: ListApplicationsQuery, layout: PdfLayout): Promise<{ fileName: string; data: Buffer }> {
-  const { items, names, contact, forms } = await applicationRows(user, q);
+  const { items, names, forms } = await applicationRows(user, q);
   checkPdfSize(items.length, layout);
   const shown = (key: string) => forms.fields.some((f) => f.key === key);
   const title = 'Officer applications';
@@ -312,7 +309,7 @@ export async function applicationsPdf(user: PanelUser, q: ListApplicationsQuery,
       { label: '#', weight: 3 },
       'Registration ID',
       'Student',
-      ...(contact ? ['Mobile'] : []),
+      'Mobile',
       ...(shown('aadhaar_number') ? ['Aadhaar'] : []),
       'District',
       'Batch code',
@@ -328,7 +325,7 @@ export async function applicationsPdf(user: PanelUser, q: ListApplicationsQuery,
         String(i + 1),
         r.registrationId,
         r.name,
-        ...(contact ? [answer(forms, r.id, 'mobile_number')] : []),
+        answer(forms, r.id, 'mobile_number'),
         ...(shown('aadhaar_number') ? [answer(forms, r.id, 'aadhaar_number')] : []),
         c[2] ?? MISSING,
         c[3] ?? MISSING,
@@ -434,32 +431,4 @@ export async function batchesPdf(user: PanelUser, q: ListBatchesQuery): Promise<
   );
   const lines = [`${items.length} batch${items.length === 1 ? '' : 'es'}`];
   return { fileName: `IPP_Officer_Batches_${today()}.pdf`, data: await listPdf({ title: 'Officer batches', lines, tables: [table] }) };
-}
-
-/* ------------------------------------------------------------------------------------------- the dashboard's "By centre" */
-
-const CENTRE_HEADINGS = ['Centre', 'Centre code', 'Applications', 'Enrolled', 'Batches'];
-
-/* Each centre's applications, enrolled and batches, of the same scope as the dashboard (its centre, an officer's districts). */
-async function centreRows(user: PanelUser, q: DashboardQuery) {
-  const figures = await dashboard(user, q);
-  const scope = [
-    q.centreCode ? `Centre: ${figures.centres.find((c) => c.code === q.centreCode)?.name ?? q.centreCode}` : 'Every centre',
-    ...(figures.districts ? [`Districts: ${figures.districts.map((d) => d.name).join(', ') || MISSING}`] : []),
-  ].join(' · ');
-  return { scope, body: figures.centres.map((c) => [c.name, c.code, count(c.applications), count(c.enrolled), count(c.batches)]) };
-}
-
-/* "By centre" as an Excel workbook (IPP_Officer_By_Centre_YYYY-MM-DD.xlsx). */
-export async function centresExport(user: PanelUser, q: DashboardQuery): Promise<{ fileName: string; data: Buffer }> {
-  const { body } = await centreRows(user, q);
-  const sheet: SheetRow[] = [{ cells: CENTRE_HEADINGS, bold: true }, ...body.map((cells) => ({ cells }))];
-  return { fileName: `IPP_Officer_By_Centre_${today()}.xlsx`, data: await book('By centre', sheet) };
-}
-
-/* The same as a PDF table (IPP_Officer_By_Centre_YYYY-MM-DD.pdf). */
-export async function centresPdf(user: PanelUser, q: DashboardQuery): Promise<{ fileName: string; data: Buffer }> {
-  const { scope, body } = await centreRows(user, q);
-  const table = tableOf([{ label: 'Centre', weight: 30 }, 'Centre code', 'Applications', 'Enrolled', 'Batches'], body);
-  return { fileName: `IPP_Officer_By_Centre_${today()}.pdf`, data: await listPdf({ title: 'By centre', lines: [scope], tables: [table] }) };
 }

@@ -206,11 +206,11 @@ describe('the Aadhaar number', () => {
     await submit(s.token);
     await set('aadhaar_number', { is_active: true });
     const { account_id } = await rowOf(s.email);
-    expect((await panel('get', `/applicants/${account_id}`)).body.data.aadhaar_masked).toBeNull();
+    expect((await panel('get', `/applicants/${account_id}`)).body.data.aadhaar).toBeNull();
     const aadhaar = newAadhaar();
     const res = await panel('put', `/applicants/${account_id}/form`, { data: { aadhaar_number: aadhaar } });
     expect(res.status).toBe(200);
-    expect(res.body.data.aadhaar_masked).toMatch(new RegExp(`${aadhaar.slice(-4)}$`));
+    expect(res.body.data.aadhaar).toBe(aadhaar);
     const p = await rowOf(s.email);
     expect([p.aadhaar_index, p.aadhaar_last4, decryptAadhaar(p.aadhaar_enc!)]).toEqual([
       aadhaarBlindIndex(aadhaar),

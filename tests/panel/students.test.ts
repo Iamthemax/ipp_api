@@ -597,7 +597,7 @@ describe('GET /manage/applicants/:id', () => {
         'status',
         'steps',
         'registration',
-        'aadhaar_masked',
+        'aadhaar',
         'form',
         'display',
         'view_fields',
@@ -633,8 +633,9 @@ describe('GET /manage/applicants/:id', () => {
       registration_id: expect.stringMatching(/^IPP-\d{6}$/),
       registration_number: expect.stringMatching(/^\d{16}$/),
     });
-    expect(d.aadhaar_masked).toBe(`XXXX-XXXX-${s.aadhaar.slice(-4)}`);
-    expect(JSON.stringify(d)).not.toContain(s.aadhaar);
+    /* The Aadhaar number in full, as every login of the panel sees it. */
+    expect(d.aadhaar).toBe(s.aadhaar);
+    expect(JSON.stringify(d)).not.toContain(`XXXX-XXXX-${s.aadhaar.slice(-4)}`);
     /* Every field of the form is there, also without a value; the email is the account's. */
     expect(Object.keys(d.form)).toHaveLength(36);
     expect(d.form).toMatchObject({
@@ -668,7 +669,7 @@ describe('GET /manage/applicants/:id', () => {
       text: 'मराठा',
       custom: false,
     });
-    expect(fields.get('aadhaar_number')).toMatchObject({ value: '', text: d.aadhaar_masked });
+    expect(fields.get('aadhaar_number')).toMatchObject({ value: '', text: s.aadhaar });
     expect(fields.get('date_of_birth')).toMatchObject({ value: '2003-04-15', text: '2003-04-15' });
 
     const codes = await activeDocuments();
@@ -728,7 +729,7 @@ describe('GET /manage/applicants/:id', () => {
     expect(d).toMatchObject({
       status: 'DRAFT',
       registration: null,
-      aadhaar_masked: `XXXX-XXXX-${draft.aadhaar.slice(-4)}`,
+      aadhaar: draft.aadhaar,
       approval: null,
       history: [],
       edits: [],
@@ -737,14 +738,14 @@ describe('GET /manage/applicants/:id', () => {
       documents_verified: { verified: false, at: null, by: null },
     });
     expect(d.form.father_name).toBe('Ramesh Testkar');
-    expect(JSON.stringify(d)).not.toContain(draft.aadhaar);
+    expect(JSON.stringify(d)).not.toContain(`XXXX-XXXX-${draft.aadhaar.slice(-4)}`);
     const account = await makeAccount();
     const empty = (await view(account.id, admin.token)).body.data;
     expect(empty).toMatchObject({
       status: 'DRAFT',
       steps: { basic_completed_at: null, main_completed_at: null, submitted_at: null },
       registration: null,
-      aadhaar_masked: null,
+      aadhaar: null,
       approval: null,
       history: [],
       edits: [],

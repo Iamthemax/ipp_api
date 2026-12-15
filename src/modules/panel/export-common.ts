@@ -3,24 +3,16 @@ import { AppError } from '../../http/errors';
 import { PDF_MAX_RECORDS, PDF_MAX_ROWS, PDF_TOO_LARGE, type PdfColumn, type PdfTable } from '../../lib/pdf';
 import type { Sheet, SheetRow } from '../../lib/xlsx';
 import { APPLICATION_STAGES, STAGES, type ApplicationStage, type Stage } from '../../program/constants';
-import type { ProgramField } from '../../program/masters';
 import type { StudentListQuery } from './students.schemas';
 
 /*
- * What the panel's exports (Excel and PDF) share: which fields are contact details, the filters a file was made with, and a
- * sheet or a PDF table from a heading and rows. Every export only reads: nothing is written, not even a log of the download.
+ * What the panel's exports (Excel and PDF) share: the filters a file was made with, and a sheet or a PDF table from a heading
+ * and rows. Every export carries the mobile numbers, e-mails and Aadhaar numbers in full, for every user who may make it. Every
+ * export only reads: nothing is written, not even a log of the download.
  */
 
 export const MISSING = '-';
 export type PdfLayout = 'list' | 'details';
-
-/*
- * Mobile numbers and e-mails: in a student export only for a user with "Students: Export" (students.export). The batch
- * workbook keeps them for "Batches: Export" as it always has.
- */
-const CONTACT_KEYS: readonly string[] = ['email', 'mobile_number', 'alternate_mobile_number', 'alternate_email'];
-export const isContactField = (f: Pick<ProgramField, 'key' | 'type'>) =>
-  f.type === 'EMAIL' || f.type === 'MOBILE' || CONTACT_KEYS.includes(f.key);
 
 /* Refused when a PDF would be too long to be of use: the Excel workbook holds them all. */
 export function checkPdfSize(rows: number, layout: PdfLayout) {

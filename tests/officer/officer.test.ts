@@ -45,6 +45,16 @@ describe('who sees what', () => {
     expect((await get(`${BASE}/applications/${id}`, coep.token)).status).toBe(404);
   });
 
+  it("an application's page: the mobile number, the e-mail and the Aadhaar number in full", async () => {
+    const made = await makeApplication('DIVISION', { centre, by: admin, batch });
+    const res = await get(`${BASE}/applications/${made.applicationId}`, divisionOfficer.token);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ mobile: made.student.mobile, email: made.student.email, aadhaar: made.aadhaar });
+    const field = res.body.data.fields.find((f: { key: string }) => f.key === 'aadhaar_number');
+    expect(field.text).toBe(made.aadhaar);
+    expect(JSON.stringify(res.body.data)).not.toContain(`XXXX-XXXX-${made.aadhaar.slice(-4)}`);
+  });
+
   it('a Divisional Officer of another district sees nothing', async () => {
     await inBatch();
     const other = await makePanelUser({ permissions: ['officer.view', 'officer.division'] });

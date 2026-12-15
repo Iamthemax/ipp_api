@@ -104,7 +104,8 @@ E27, E28, E29, E30). A VIEWER sees email and mobile in full; the Aadhaar is mask
 - Every `:id` under `/manage/applicants` is the **student account id** (UUID), also in `ids` of E8 and E17. Batch, user, centre,
   district, caste ids are UUIDs.
 - Timestamps: ISO 8601 with zone (UTC `Z`); the panel prints them in the browser's zone as `25 Nov 2026, 03:30 pm`.
-- Aadhaar: never sent in full; `aadhaar_masked` = `XXXX-XXXX-1234`; `form.aadhaar_number` and the view field's `value` are `''`.
+- Aadhaar: sent in full to every panel login (`aadhaar` = `234567891234`; the officers' page too); `form.aadhaar_number` and
+  the view field's `value` are `''`, the view field's `text` is the full number.
 
 ### 1.7 Paging
 
@@ -244,7 +245,7 @@ interface ApplicantDetail {
   status: 'DRAFT' | 'SUBMITTED';
   steps: { basic_completed_at: ISO | null; main_completed_at: ISO | null; submitted_at: ISO | null };
   registration: { registration_id: string; registration_number: string | null } | null;   // null before submission
-  aadhaar_masked: string | null;
+  aadhaar: string | null;           // in full
   form: Record<string, string>;     // every known field and own field, '' when empty; aadhaar_number always ''; email falls back to the account's
   display: Partial<Record<'caste' | 'course_centre' | 'education' | 'centre' | 'district' | 'taluka' | 'religion' | 'technology' | 'gender' | 'marital_status', string | null>>;
   view_fields: ViewField[];         // every active field in the form's order, plus a switched-off one that has a value
@@ -485,7 +486,7 @@ E6 again; E10 to view.
   "Additional details". Prefilled with `view_fields[].value` then `form`.
 - Locked fields: `locked_fields` + `email`: disabled with the reason ("The student signs in with this email ID; it cannot be
   changed.", "The student is in a batch: the district cannot be changed.", else "This field cannot be changed.").
-- Aadhaar: empty box, placeholder `aadhaar_masked`, optional ("Leave it empty to keep the number on record; enter all 12 digits to
+- Aadhaar: empty box, placeholder `aadhaar` (the number in full), optional ("Leave it empty to keep the number on record; enter all 12 digits to
   change it.").
 - A saved choice no longer offered stays selectable as "<text> (no longer offered)".
 - Rules between fields: "Permanent address is the same as the current address"; disability details cleared when not Yes; CGPA scale

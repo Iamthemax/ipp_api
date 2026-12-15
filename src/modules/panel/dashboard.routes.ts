@@ -1,18 +1,10 @@
-import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { rows } from '../../db/pool';
 import { Api } from '../../http/api';
-import { can, panelOf, type PanelUser } from '../../http/auth';
+import { can, panelOf } from '../../http/auth';
 import { ok } from '../../http/respond';
-import { today } from '../../lib/dates';
-import { listPdf, PDF_MIME } from '../../lib/pdf';
-import { XLSX_MIME, xlsxBook } from '../../lib/xlsx';
-import { finalShownAs } from '../../program/final-view';
 import { educationalStatus, educationalStatusSql, type EducationalStatus } from '../../program/filters';
 import { centreSql, type Centres } from '../../program/scope';
-import { fileName, sheetOf, tableOf } from './export-common';
-import { disposition, send } from './files.service';
-import { filters, summary } from './students.service';
 
 export const dashboardApi = new Api('Panel: dashboard');
 
@@ -117,86 +109,5 @@ dashboardApi.get(
     const figures = await dashboardFigures(user.centres, query.educational_status);
     /* final: null = the user does not see final approval (program/final-view.ts). */
     ok(res, can(user, 'final_approved.view') ? figures : { ...figures, final: null });
-  },
-);
-
-/* ------------------------------------------------------------------------------------------------------------- export */
-
-/*
- * Every figure of the dashboard as the user sees it, a section per card: the students by stage, by District, Category,
- * Technology, Centre, Stage of application, Documents and (for those who see it) Final verification. Counts only, no person.
- */
-export async function dashboardSections(user: PanelUser, educational?: EducationalStatus) {
-  const as = await finalShownAs(user);
-  const seesFinal = can(user, 'final_approved.view');
-  const [figures, counts, options] = await Promise.all([
-    dashboardFigures(user.centres, educational),
-    summary(user.centres, as, educational),
-    filters(user.centres, as),
-  ]);
-  const approvals = counts.approvals as Record<string, number>;
-  const countOf = (code: string) =>
-    code === 'AUDITOR' ? approvals.AWAITING : ((counts.counts as Record<string, number>)[code] ?? approvals[code] ?? 0);
-  const groups = (list: Group[]): [string, number][] => list.map((g) => [g.id ? (g.name ?? '-') : 'Not filled in yet', g.count]);
-  const sections: { title: string; rows: [string, number][] }[] = [
-    {
-      title: 'Students by stage',
-      rows: [
-        ['All students', counts.total],
-        ...counts.stages.map((s): [string, number] => [s.label, s.count]),
-        ...(seesFinal ? [['Final Approved Students', approvals.APPROVED ?? 0] as [string, number]] : []),
-      ],
-    },
-    { title: 'District', rows: groups(figures.districts) },
-    { title: 'Category', rows: groups(figures.categories) },
-    { title: 'Technology', rows: groups(figures.technologies) },
-    { title: 'Centre', rows: groups(figures.centres) },
-    { title: 'Stage of application', rows: options.stages.map((s): [string, number] => [s.label, countOf(s.code) ?? 0]) },
-    {
-      title: 'Documents',
-      rows: [
-        ['Approved (verified)', figures.documents.VERIFIED],
-        ['Not approved', figures.documents.NOT_VERIFIED],
-      ],
-    },
-    ...(seesFinal
-      ? [{ title: 'Final verification', rows: [['Verified', figures.final.VERIFIED], ['Not verified', figures.final.NOT_VERIFIED]] as [string, number][] }]
-      : []),
-  ];
-  return { line: `Educational Status: ${educational ?? 'all'}`, sections };
-}
-
-const count = (n: number) => n.toLocaleString('en-IN');
-
-dashboardApi.get(
-  '/manage/dashboard/export.xlsx',
-  {
-    auth: 'panel', can: 'dashboard.view',
-    summary:
-      'The dashboard as an Excel workbook (IPP_Dashboard_YYYY-MM-DD.xlsx): every figure, one row per value (section, value, students); with educational_status, only the forms that have it',
-    file: XLSX_MIME,
-    query: dashboardQuery,
-  },
-  async ({ res, query }) => {
-    const { line, sections } = await dashboardSections(panelOf(res), query.educational_status);
-    const body = sections.flatMap((s) => s.rows.map(([value, n]) => [s.title, value, String(n)]));
-    const data = await xlsxBook([sheetOf('Dashboard', ['Section', 'Value', `Students (${line})`], body)]);
-    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName('IPP_Dashboard', today(), 'xlsx')));
-  },
-);
-
-dashboardApi.get(
-  '/manage/dashboard/export.pdf',
-  {
-    auth: 'panel', can: 'dashboard.view',
-    summary: 'The dashboard as a PDF (IPP_Dashboard_YYYY-MM-DD.pdf): a table per card; with educational_status, only the forms that have it',
-    file: PDF_MIME,
-    query: dashboardQuery,
-  },
-  async ({ res, query }) => {
-    const { line, sections } = await dashboardSections(panelOf(res), query.educational_status);
-    const tables = sections.map((s) => tableOf([{ label: s.title, weight: 4 }, { label: 'Students', weight: 1 }], s.rows.map(([v, n]) => [v, count(n)]), s.title));
-    const data = await listPdf({ title: 'Dashboard', lines: [line], tables });
-    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName('IPP_Dashboard', today(), 'pdf')));
   },
 );
