@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { publicApplyNow } from '../../program/apply-now';
 import { registrationOpen } from '../../program/registration';
 import { Api } from '../../http/api';
 import { AppError } from '../../http/errors';
@@ -26,17 +27,19 @@ landingApi.get(
   {
     auth: 'public',
     summary: 'What the landing page shows: its texts and switches, the shown courses and FAQs in order, the logo',
-    returns: 'Landing { content, courses[], faqs[], logo: { path, version } | null, updated_at }',
+    returns:
+      'Landing { content, courses[], faqs[], logo: { path, version } | null, updated_at, registration_open, apply_now: { enabled, url } }',
   },
   async ({ res }) => {
     anyOrigin(res);
     res.setHeader('Cache-Control', 'public, max-age=60');
     /*
      * registration_open: false = students register at their centre and do not log in: the page shows no "Register" and no
-     * "Login" button, and no FAQ that leads to those pages.
+     * "Login" button, and no FAQ that leads to those pages. apply_now: the Super Admin's Apply Now button (Settings), its
+     * address only while it is on (program/apply-now.ts).
      */
-    const open = await registrationOpen();
-    ok(res, { ...(await cmsService.publicPage(open)), registration_open: open });
+    const [open, apply_now] = await Promise.all([registrationOpen(), publicApplyNow()]);
+    ok(res, { ...(await cmsService.publicPage(open)), registration_open: open, apply_now });
   },
 );
 
