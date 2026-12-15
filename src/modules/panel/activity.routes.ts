@@ -1,15 +1,10 @@
-import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { one, rows } from '../../db/pool';
 import { Api } from '../../http/api';
 import { panelOf, type PanelUser } from '../../http/auth';
 import { ok } from '../../http/respond';
 import { contains, listQuery, offset, pageMeta } from '../../lib/paging';
-import { PDF_MIME } from '../../lib/pdf';
 import { isDate, uuid } from '../../lib/text';
-import { XLSX_MIME } from '../../lib/xlsx';
-import { disposition, send } from './files.service';
-import { overviewExcel, overviewPdf } from './list-exports.service';
 import { overviewFigures } from './overview.service';
 
 /*
@@ -94,31 +89,5 @@ api.get(
   async ({ res }) => {
     const [figures, recent] = await Promise.all([overviewFigures(), activity({ page: 1, limit: 10, sortOrder: 'DESC' }, panelOf(res))]);
     ok(res, { ...figures, recent_activity: recent.items });
-  },
-);
-
-api.get(
-  '/manage/overview/export.xlsx',
-  {
-    auth: 'super',
-    summary: "The Super Admin's overview as an Excel workbook (IPP_Overview_YYYY-MM-DD.xlsx): totals, users by role, students by centre",
-    file: XLSX_MIME,
-  },
-  async ({ res }) => {
-    const { fileName, data } = await overviewExcel();
-    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
-  },
-);
-
-api.get(
-  '/manage/overview/export.pdf',
-  {
-    auth: 'super',
-    summary: "The Super Admin's overview as a PDF (IPP_Overview_YYYY-MM-DD.pdf): totals, users by role, students by centre",
-    file: PDF_MIME,
-  },
-  async ({ res }) => {
-    const { fileName, data } = await overviewPdf();
-    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
   },
 );

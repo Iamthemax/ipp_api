@@ -10,8 +10,8 @@ import { bytes, get, post, put, unzip } from './helpers';
 /*
  * The exports beside the lists (Excel and PDF) and the Educational Status filter of the Centre Auditor's dashboard:
  * GET /manage/dashboard|summary|applicants?educational_status=…, /manage/applicants/export.pdf, /manage/applicants/trash/export.*,
- * /manage/dashboard/export.*, /manage/batches/export.*, /manage/batches/:id/export.pdf, /manage/batch-removals/export.*,
- * /manage/overview/export.*. Every export only reads.
+ * /manage/batches/export.*, /manage/batches/:id/export.pdf, /manage/batch-removals/export.*. No dashboard has an export (the
+ * Centre Auditor's, the officers', the Super Admin's Overview): 404. Every export only reads.
  */
 
 let superAdmin: TestPanelUser;
@@ -125,7 +125,7 @@ describe('Student tracking as a PDF (GET /manage/applicants/export.pdf)', () => 
     const details = await pdf('/manage/applicants/export.pdf?layout=details', auditor.token);
     expect(details.disposition).toMatch(DATED('IPP_All_Applicants_Details', 'pdf'));
 
-    /* What is drawn: the filtered rows, with the full Aadhaar number and (Students: Export) the mobile number. */
+    /* What is drawn: the filtered rows, with the full Aadhaar number and the mobile number. */
     const model = await applicantsPdfModel({ page: 1, limit: 25, educational_status: 'Final Year' } as never, await user(auditor));
     expect(model.filters).toContain('Educational Status: Final Year');
     const head = model.list.columns.map((c) => c.label);
@@ -145,7 +145,7 @@ describe('Student tracking as a PDF (GET /manage/applicants/export.pdf)', () => 
 });
 
 describe('The Trash as Excel and PDF (GET /manage/applicants/trash/export.*)', () => {
-  it('only the students in the Trash; mobile and e-mail only with Students: Export', async () => {
+  it('only the students in the Trash; mobile and e-mail for everyone who may export it', async () => {
     const kept = await makeApplication('SUBMITTED', { centre, by: superAdmin });
     const binned = await makeApplication('SUBMITTED', { centre, by: superAdmin });
     await pool.query(`UPDATE student_accounts SET manage_deleted_at = now() WHERE id = $1`, [binned.student.id]);
@@ -155,46 +155,22 @@ describe('The Trash as Excel and PDF (GET /manage/applicants/trash/export.*)', (
     expect(book.sheet('Applicants').rows.map((r) => r.Email)).toEqual([binned.student.email]);
     expect(book.all).not.toContain(kept.student.email);
 
-    /* May delete and restore, may not export: the same file without mobile numbers and e-mails. */
+    /* May delete and restore, without "Students: Export": the same file, mobile numbers and e-mails in full. */
     const deleter = await makePanelUser({ permissions: ['students.view', 'students.delete'] });
     const theirs = await excel('/manage/applicants/trash/export.xlsx', deleter.token);
     expect(theirs.sheet('Applicants').rows).toHaveLength(1);
-    expect(theirs.sheet('Applicants').head).not.toEqual(expect.arrayContaining(['Email']));
-    expect(theirs.all).not.toContain(binned.student.email);
-    expect(theirs.all).not.toContain(binned.student.mobile);
+    expect(theirs.sheet('Applicants').head).toEqual(expect.arrayContaining(['Email']));
+    expect(theirs.all).toContain(binned.student.email);
+    expect(theirs.all).toContain(binned.student.mobile);
     const model = await applicantsPdfModel({ page: 1, limit: 25 } as never, await user(deleter), { trash: true });
-    expect(model.list.columns.map((c) => c.label)).not.toContain('Mobile');
+    const head = model.list.columns.map((c) => c.label);
+    expect(head).toContain('Mobile');
+    expect(model.list.rows[0]![head.indexOf('Mobile')]).toBe(binned.student.mobile);
 
     expect((await pdf('/manage/applicants/trash/export.pdf', deleter.token)).disposition).toMatch(DATED('IPP_Trash', 'pdf'));
     expect((await pdf('/manage/applicants/trash/export.pdf?layout=details', deleter.token)).disposition).toMatch(DATED('IPP_Trash_Details', 'pdf'));
     const exporter = await makePanelUser({ permissions: ['students.view', 'students.export'] });
     expect((await bytes('/manage/applicants/trash/export.xlsx', exporter.token)).status).toBe(403);
-  });
-});
-
-/* ------------------------------------------------------------------------------------------------------ dashboard */
-
-describe('The dashboard as Excel and PDF (GET /manage/dashboard/export.*)', () => {
-  it('every figure, a row per value, of the chosen Educational Status', async () => {
-    await makeApplication('SUBMITTED', { centre, by: superAdmin, values: { educational_status: 'Final Year' } });
-    await makeApplication('SUBMITTED', { centre, by: superAdmin, values: { educational_status: 'Completed' } });
-
-    const book = await excel('/manage/dashboard/export.xlsx?educational_status=Final%20Year', auditor.token);
-    expect(book.disposition).toMatch(DATED('IPP_Dashboard', 'xlsx'));
-    const { head, rows } = book.sheet('Dashboard');
-    expect(head).toEqual(['Section', 'Value', 'Students (Educational Status: Final Year)']);
-    const value = (section: string, v: string) => rows.find((r) => r.Section === section && r.Value === v)?.[head[2]!];
-    expect(value('Students by stage', 'All students')).toBe('1');
-    expect(value('Centre', 'Nashik Center')).toBe('1');
-    expect(value('Stage of application', 'Submitted: with the Auditor')).toBe('1');
-    expect(rows.map((r) => r.Section)).toEqual(expect.arrayContaining(['District', 'Category', 'Technology', 'Documents']));
-    const all = await excel('/manage/dashboard/export.xlsx', auditor.token);
-    expect(all.sheet('Dashboard').rows.find((r) => r.Value === 'All students')?.['Students (Educational Status: all)']).toBe('2');
-
-    expect((await pdf('/manage/dashboard/export.pdf?educational_status=Completed&layout=list', auditor.token)).disposition).toMatch(DATED('IPP_Dashboard', 'pdf'));
-    const officer = await makePanelUser({ permissions: ['officer.view'] });
-    expect((await bytes('/manage/dashboard/export.xlsx', officer.token)).status).toBe(403);
-    expect((await get('/manage/dashboard/export.pdf?educational_status=x', auditor.token)).status).toBe(422);
   });
 });
 
@@ -278,29 +254,21 @@ describe('Batch removals as Excel and PDF (GET /manage/batch-removals/export.*)'
   });
 });
 
-describe('The Overview as Excel and PDF (GET /manage/overview/export.*)', () => {
-  it("the Super Admin's figures: totals, users by role, students by centre; nobody else", async () => {
-    await makeApplication('SUBMITTED', { centre, by: superAdmin });
-    const overview = (await get('/manage/overview', superAdmin.token)).body.data;
-    const book = await excel('/manage/overview/export.xlsx', superAdmin.token);
-    expect(book.disposition).toMatch(DATED('IPP_Overview', 'xlsx'));
-    expect(book.names).toEqual(['Totals', 'Users by role', 'Students by centre']);
-    expect(book.sheet('Totals').rows[0]).toEqual({
-      What: 'Centres',
-      Total: String(overview.centres.total),
-      Active: String(overview.centres.active),
-      Inactive: String(overview.centres.inactive),
-    });
-    expect(book.sheet('Students by centre').rows).toEqual(
-      overview.students_by_centre.map((c: { name: string | null; code: string | null; count: number }) => ({
-        Centre: c.name ?? 'No centre yet',
-        'Centre code': c.code ?? '-',
-        Students: String(c.count),
-      })),
-    );
-    expect(book.sheet('Users by role').rows).toHaveLength(overview.users_by_role.length);
-    expect((await pdf('/manage/overview/export.pdf', superAdmin.token)).disposition).toMatch(DATED('IPP_Overview', 'pdf'));
-    expect((await bytes('/manage/overview/export.xlsx', auditor.token)).status).toBe(403);
+/* ------------------------------------------------------------------------------------------------------ dashboards */
+
+describe('No dashboard has an export', () => {
+  it("the Centre Auditor's dashboard, the officers' dashboard and the Super Admin's Overview: 404 for every login", async () => {
+    const officer = await makePanelUser({ permissions: ['officer.view'] });
+    const paths = [
+      '/manage/dashboard/export.xlsx',
+      '/manage/dashboard/export.pdf',
+      '/manage/officer/dashboard/export.xlsx',
+      '/manage/officer/dashboard/export.pdf',
+      '/manage/overview/export.xlsx',
+      '/manage/overview/export.pdf',
+    ];
+    for (const path of paths)
+      for (const who of [superAdmin, auditor, officer]) expect((await bytes(path, who.token)).status, path).toBe(404);
   });
 });
 
@@ -329,16 +297,12 @@ describe('every export only reads', () => {
       '/manage/applicants/export.pdf?layout=details',
       '/manage/applicants/trash/export.xlsx',
       '/manage/applicants/trash/export.pdf?layout=details',
-      '/manage/dashboard/export.xlsx',
-      '/manage/dashboard/export.pdf',
       '/manage/batches/export.xlsx',
       '/manage/batches/export.pdf',
       `/manage/batches/${b}/export.pdf`,
       `/manage/batches/${b}/export.pdf?layout=details`,
       '/manage/batch-removals/export.xlsx',
       '/manage/batch-removals/export.pdf',
-      '/manage/overview/export.xlsx',
-      '/manage/overview/export.pdf',
     ];
     for (const path of paths) expect((await bytes(path, superAdmin.token)).status, path).toBe(200);
     expect(await state()).toEqual(before);

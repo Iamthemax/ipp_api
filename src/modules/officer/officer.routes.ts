@@ -24,7 +24,7 @@ import {
   rejectBody,
   userParams,
 } from './officer.schemas';
-import { applicationsExport, applicationsPdf, batchesExport, batchesPdf, centresExport, centresPdf } from './officer.export';
+import { applicationsExport, applicationsPdf, batchesExport, batchesPdf } from './officer.export';
 import * as officer from './officer.service';
 import { markRead, notifications, notificationsQuery, readBody } from './notifications.service';
 
@@ -58,37 +58,6 @@ api.get(
   `${BASE}/dashboard`,
   { auth: 'panel', can: VIEW, summary: 'The figures of the dashboard (counts only)', returns: 'Dashboard', query: dashboardQuery },
   async ({ res, query }) => ok(res, await officer.dashboard(officerOnly(res), query)),
-);
-
-api.get(
-  `${BASE}/dashboard/export.xlsx`,
-  {
-    auth: 'panel',
-    can: VIEW,
-    summary:
-      "The dashboard's \"By centre\" as an Excel workbook (IPP_Officer_By_Centre_YYYY-MM-DD.xlsx): each centre's applications, enrolled and batches, of the same scope as the dashboard (centreCode; a Divisional Officer's districts)",
-    file: XLSX_MIME,
-    query: dashboardQuery,
-  },
-  async ({ res, query }) => {
-    const { fileName, data } = await centresExport(officerOnly(res), query);
-    await send(res, Readable.from(data), XLSX_MIME, disposition('attachment', fileName));
-  },
-);
-
-api.get(
-  `${BASE}/dashboard/export.pdf`,
-  {
-    auth: 'panel',
-    can: VIEW,
-    summary: "The dashboard's \"By centre\" as a PDF table (IPP_Officer_By_Centre_YYYY-MM-DD.pdf), of the same scope as the dashboard",
-    file: PDF_MIME,
-    query: dashboardQuery,
-  },
-  async ({ res, query }) => {
-    const { fileName, data } = await centresPdf(officerOnly(res), query);
-    await send(res, Readable.from(data), PDF_MIME, disposition('attachment', fileName));
-  },
 );
 
 api.get(

@@ -106,14 +106,14 @@ describe('Export of the Applications list', () => {
       'Last step by': '-',
     });
     expect(book.rows[0]!['In this stage since']).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
-    /* Never for an officer (no "Students: Export"): the mobile number and the e-mail. */
+    /* For an officer too (no "Students: Export"): the mobile number and the e-mail, in full. */
     for (const a of listed as { mobile: string; email: string }[]) {
-      expect(book.all).not.toContain(a.mobile);
-      expect(book.all).not.toContain(a.email);
+      expect(book.all).toContain(a.mobile);
+      expect(book.all).toContain(a.email);
     }
   });
 
-  it("then each form's answers, the Aadhaar number in full, and Yes / No for each document; mobile and e-mail only with Students: Export", async () => {
+  it("then each form's answers, the Aadhaar number, mobile and e-mail in full, and Yes / No for each document", async () => {
     const made = await makeApplication('DIVISION', { centre, by: admin, batch, values: { educational_status: 'Final Year', father_name: 'रमेश पाटील' } });
     const book = await exported(`${BASE}/applications/export.xlsx?view=ALL`, divisionOfficer.token);
     const head = book.head;
@@ -134,10 +134,10 @@ describe('Export of the Applications list', () => {
     const shownDocs = docs.filter((d) => head.includes(d.name));
     expect(shownDocs.length).toBeGreaterThan(0);
     for (const d of shownDocs) expect(row[d.name], d.name).toBe(d.uploaded ? 'Yes' : 'No');
-    /* No mobile or e-mail column for an officer; the Super Admin has "Students: Export". */
-    expect(head).not.toEqual(expect.arrayContaining(['Mobile Number']));
-    expect(book.all).not.toContain(made.student.mobile);
-    expect(book.all).not.toContain(made.student.email);
+    /* The mobile number and the e-mail for an officer as for the Super Admin. */
+    expect(head).toEqual(expect.arrayContaining(['Mobile Number']));
+    expect(book.all).toContain(made.student.mobile);
+    expect(book.all).toContain(made.student.email);
     const forAdmin = await exported(`${BASE}/applications/export.xlsx?view=ALL`, admin.token);
     expect(forAdmin.head).toEqual(expect.arrayContaining(['Mobile Number']));
     expect(forAdmin.all).toContain(made.student.mobile);
@@ -267,7 +267,7 @@ describe('Export of the Batches list', () => {
   });
 });
 
-describe('PDF of the Batches list, and the dashboard\'s "By centre"', () => {
+describe('PDF of the Batches list', () => {
   it('the Batches list as a PDF table: the same rights', async () => {
     await inBatch();
     const res = await bytes(`${BASE}/batches/export.pdf?layout=list`, divisionOfficer.token);
@@ -276,42 +276,6 @@ describe('PDF of the Batches list, and the dashboard\'s "By centre"', () => {
     expect(res.headers['content-disposition']).toMatch(/IPP_Officer_Batches_\d{4}-\d{2}-\d{2}\.pdf/);
     expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
     expect((await bytes(`${BASE}/batches/export.pdf`, auditor.token)).status).toBe(403);
-  });
-
-  it('"By centre" as Excel and PDF: the dashboard\'s figures of each centre, of the same centre and districts', async () => {
-    await inBatch();
-    await inBatch();
-    const figures = (await get(`${BASE}/dashboard`, divisionOfficer.token)).body.data as {
-      centres: { code: string; name: string; applications: number; enrolled: number; batches: number }[];
-    };
-    expect(figures.centres.length).toBeGreaterThan(0);
-    const book = await exported(`${BASE}/dashboard/export.xlsx`, divisionOfficer.token);
-    expect(book.disposition).toMatch(/IPP_Officer_By_Centre_\d{4}-\d{2}-\d{2}\.xlsx/);
-    expect(book.name).toBe('By centre');
-    expect(book.head).toEqual(['Centre', 'Centre code', 'Applications', 'Enrolled', 'Batches']);
-    expect(book.rows).toEqual(
-      figures.centres.map((c) => ({
-        Centre: c.name,
-        'Centre code': c.code,
-        Applications: String(c.applications),
-        Enrolled: String(c.enrolled),
-        Batches: String(c.batches),
-      })),
-    );
-    /* Of one centre: as the dashboard of that centre. */
-    const one = await exported(`${BASE}/dashboard/export.xlsx?centreCode=${encodeURIComponent(figures.centres[0]!.code)}`, divisionOfficer.token);
-    const ofOne = (await get(`${BASE}/dashboard?centreCode=${encodeURIComponent(figures.centres[0]!.code)}`, divisionOfficer.token)).body.data;
-    expect(one.rows).toHaveLength(ofOne.centres.length);
-    /* An officer of other districts sees none of these. */
-    const other = await makePanelUser({ permissions: ['officer.view', 'officer.division'] });
-    const theirs = (await get(`${BASE}/dashboard`, other.token)).body.data;
-    expect((await exported(`${BASE}/dashboard/export.xlsx`, other.token)).rows).toHaveLength(theirs.centres.length);
-
-    const pdf = await bytes(`${BASE}/dashboard/export.pdf?layout=list`, divisionOfficer.token);
-    expect(pdf.status).toBe(200);
-    expect(pdf.headers['content-disposition']).toMatch(/IPP_Officer_By_Centre_\d{4}-\d{2}-\d{2}\.pdf/);
-    expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
-    expect((await bytes(`${BASE}/dashboard/export.xlsx`, auditor.token)).status).toBe(403);
   });
 
   it('writes nothing', async () => {
@@ -324,7 +288,7 @@ describe('PDF of the Batches list, and the dashboard\'s "By centre"', () => {
         )
       ).rows[0];
     const before = await counts();
-    for (const path of ['/applications/export.pdf?view=ALL', '/applications/export.pdf?view=ALL&layout=details', '/batches/export.pdf', '/dashboard/export.xlsx', '/dashboard/export.pdf'])
+    for (const path of ['/applications/export.pdf?view=ALL', '/applications/export.pdf?view=ALL&layout=details', '/batches/export.pdf'])
       expect((await bytes(`${BASE}${path}`, divisionOfficer.token)).status).toBe(200);
     expect(await counts()).toEqual(before);
   });

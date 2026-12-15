@@ -2,9 +2,9 @@ import crypto from 'node:crypto';
 import { env } from '../config/env';
 
 /*
- * Protection of the Aadhaar number: encrypted with AES-256-GCM, matched through a keyed blind index (HMAC-SHA256). The
- * panel's screens show only its last four digits; its exports (Excel and PDF, panel/common.ts aadhaarForExport) carry it in full,
- * as the program decided. The plaintext is never stored or logged.
+ * Protection of the Aadhaar number: encrypted with AES-256-GCM, matched through a keyed blind index (HMAC-SHA256). Every
+ * login of the panel (the officers too) sees it in full, on the screens and in the exports (panel/common.ts aadhaarInFull), as
+ * the program decided; the student's own pages show only its last four digits. The plaintext is never stored or logged.
  */
 const dataKey = () => Buffer.from(env.AADHAAR_DATA_KEY, 'base64');
 const indexKey = () => Buffer.from(env.AADHAAR_INDEX_KEY, 'base64');

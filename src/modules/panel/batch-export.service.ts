@@ -7,7 +7,7 @@ import type { FinalShownAs } from '../../program/final-view';
 import { fieldText, referenceNames } from '../../program/form';
 import { loadProgram } from '../../program/masters';
 import { findBatch } from './batches.repository';
-import { aadhaarForExport, formOf, type Application } from './common';
+import { aadhaarInFull, formOf, type Application } from './common';
 import { tableOf, type PdfLayout } from './export-common';
 
 /*
@@ -83,7 +83,7 @@ async function snapshot(id: string) {
       const form = formOf(m, program);
       if (program.field('email')?.isActive) form.email ||= m.email;
       const names = await referenceNames(program, form, db);
-      const aadhaar = aadhaarForExport(m);
+      const aadhaar = aadhaarInFull(m);
       texts.push(new Map(program.fields.map((f) => [f.key, fieldText(program, f, form, names, aadhaar).trim()])));
     }
     const uploaded = new Map<string, Set<string>>();

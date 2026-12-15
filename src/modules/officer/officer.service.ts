@@ -168,7 +168,7 @@ export async function application(user: PanelUser, id: string) {
   const level: Level | null = row.canDecide && isLevel(row.stage) ? row.stage : null;
   return {
     ...rowDto(row),
-    aadhaarMasked: form.aadhaar_masked,
+    aadhaar: form.aadhaar,
     formDistrict: form.district,
     submittedAt: iso(form.submitted_at),
     auditor: {

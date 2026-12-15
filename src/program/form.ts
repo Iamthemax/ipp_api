@@ -208,10 +208,13 @@ const NAMED: Record<string, keyof FormNames> = {
   qualification_class: 'qualification_class',
 };
 
-/* A field's value as people read it: names for choices, dates as stored, the Aadhaar masked; '' when it has none. */
-export function fieldText(program: Program, f: ProgramField, form: Form, names: FormNames, aadhaarMasked: string | null): string {
+/*
+ * A field's value as people read it: names for choices, dates as stored, the Aadhaar number as given (`aadhaar`: in full for
+ * the panel's logins, masked on the student's own pages; masked from the form when not given); '' when it has none.
+ */
+export function fieldText(program: Program, f: ProgramField, form: Form, names: FormNames, aadhaar: string | null): string {
   if (f.key === 'aadhaar_number')
-    return aadhaarMasked ?? (form.aadhaar_number ? (maskAadhaar(form.aadhaar_number.slice(-4)) ?? '') : '');
+    return aadhaar ?? (form.aadhaar_number ? (maskAadhaar(form.aadhaar_number.slice(-4)) ?? '') : '');
   const v = form[f.key] ?? '';
   if (!v) return '';
   const named = NAMED[f.key];
@@ -222,7 +225,7 @@ export function fieldText(program: Program, f: ProgramField, form: Form, names: 
 }
 
 /* The form as every login shows it: every active field in order, and a switched-off one that has a value. */
-export function viewFields(program: Program, form: Form, names: FormNames, aadhaarMasked: string | null) {
+export function viewFields(program: Program, form: Form, names: FormNames, aadhaar: string | null) {
   return program.fields
     .map((f) => ({
       key: f.key,
@@ -231,7 +234,7 @@ export function viewFields(program: Program, form: Form, names: FormNames, aadha
       label_mr: f.labelMr ?? f.labelEn,
       type: f.type,
       value: f.key === 'aadhaar_number' ? '' : (form[f.key] ?? ''),
-      text: fieldText(program, f, form, names, aadhaarMasked),
+      text: fieldText(program, f, form, names, aadhaar),
       custom: f.isCustom,
       active: f.isActive,
     }))

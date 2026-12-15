@@ -136,15 +136,14 @@ export const lockedApplication = (accountId: string, db: Db) => one<Application>
 /* The form as the application holds it. */
 export const formOf = (p: Application | null, program: Program): Form => storedForm(program, p?.data ?? {});
 
-/* The Aadhaar number in full: to check a change of it, never to be answered. */
-export const aadhaarOf = (p: Application | null): string => (p?.aadhaar_enc ? decryptAadhaar(p.aadhaar_enc) : '');
-/* As it is shown: of a submitted form by its stored last digits, of a draft by the number typed so far. */
-export const aadhaarMasked = (p: Application | null): string | null => maskAadhaar(p?.aadhaar_last4 ?? aadhaarOf(p).slice(-4));
+/* The Aadhaar number in full, as stored (decrypted); '' when none is. */
+export const aadhaarOf = (p: Pick<Application, 'aadhaar_enc'> | null): string => (p?.aadhaar_enc ? decryptAadhaar(p.aadhaar_enc) : '');
 /*
- * In the export files (Excel and PDF) only: the number in full, as decided for every export of the panel and of the officers.
- * The screens keep showing it masked. null when none is stored; masked if it cannot be read (the file is still made).
+ * The Aadhaar number as every login of the panel sees it, the officers' too, on the screens and in the export files (Excel and
+ * PDF): in full, as decided. null when none is stored; masked if it cannot be read (the page or the file is still made). Only
+ * the student's own pages keep it masked (modules/student). The history of corrections keeps the masked text it was stored with.
  */
-export function aadhaarForExport(p: Application | null): string | null {
+export function aadhaarInFull(p: Pick<Application, 'aadhaar_enc' | 'aadhaar_last4'> | null): string | null {
   try {
     return aadhaarOf(p) || null;
   } catch {

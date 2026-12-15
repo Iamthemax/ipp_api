@@ -273,7 +273,7 @@ describe('PUT /manage/applicants/:id/form', () => {
     ]);
     const res = await edit(id, { aadhaar_number: aadhaar.replace(/(\d{4})(?=\d)/g, '$1-') });
     expect(res.status).toBe(200);
-    expect(res.body.data.aadhaar_masked).toBe(`XXXX-XXXX-${aadhaar.slice(-4)}`);
+    expect(res.body.data.aadhaar).toBe(aadhaar);
     expect(res.body.data.edits[0].changes).toEqual([
       {
         key: 'aadhaar_number',
@@ -282,7 +282,8 @@ describe('PUT /manage/applicants/:id/form', () => {
         to: `XXXX-XXXX-${aadhaar.slice(-4)}`,
       },
     ]);
-    expect(JSON.stringify(res.body)).not.toContain(aadhaar);
+    /* The page shows the number in full (every panel login); the history of corrections keeps it masked, as it is stored. */
+    expect(JSON.stringify(res.body.data.edits)).not.toContain(aadhaar);
     const p = (await one<{ data: object; aadhaar_enc: Buffer; aadhaar_index: string; aadhaar_last4: string }>(
       `SELECT data, aadhaar_enc, aadhaar_index, aadhaar_last4 FROM applications WHERE account_id = $1`,
       [id],
