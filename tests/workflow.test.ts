@@ -205,6 +205,8 @@ describe('the program from start to end', () => {
       name: 'First batch',
       centre_id: centre,
       ids: students.slice(0, 2).map((x) => x.id),
+      start_date: '2027-01-04',
+      end_date: '2027-04-04',
       technology: await optionId('TECHNOLOGY', 'T01'),
     });
     ok(refused, 409);

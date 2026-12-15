@@ -41,8 +41,17 @@ beforeEach(async () => {
 afterAll(closeDatabase);
 
 let n = 0;
+/* Both dates are required on create. */
+const DATES = { start_date: '2027-01-04', end_date: '2027-04-04' };
 const create = async (ids: string[], over: object = {}, token = admin.token) =>
-  post('/manage/batches', token, { name: 'New batch ' + ++n, centre_id: centre, ids, technology: await optionId('TECHNOLOGY', 'T01'), ...over });
+  post('/manage/batches', token, {
+    name: 'New batch ' + ++n,
+    centre_id: centre,
+    ids,
+    ...DATES,
+    technology: await optionId('TECHNOLOGY', 'T01'),
+    ...over,
+  });
 const change = (id: string, body: object, token = admin.token) => patch(`/manage/batches/${id}`, token, body);
 const waiting = (o: Partial<Parameters<typeof makeApplication>[1]> = {}) => makeApplication('BATCH', { centre, by: admin, ...o });
 const idsOf = (list: TestApplication[]) => list.map((a) => a.student.id);
@@ -173,13 +182,12 @@ describe('POST /manage/batches', () => {
     expect(JSON.stringify(event)).not.toMatch(/Anita|Zoya/);
   });
 
-  it('requires technology but no dates or mode; codes go up by one', async () => {
+  it('requires technology and both dates but no mode; codes go up by one', async () => {
     await setBatchSize(1);
     const first = await create(idsOf([await waiting()]));
     expect(first.body.data).toMatchObject({
       code: 'IPP-B-0001',
-      start_date: null,
-      end_date: null,
+      ...DATES,
       delivery_mode: 'OFFLINE',
       technology: { id: await optionId('TECHNOLOGY', 'T01'), code: 'T01' },
       other_centre: 0,
@@ -187,15 +195,30 @@ describe('POST /manage/batches', () => {
     /* A refused batch uses up no code. */
     expect((await create([UNKNOWN_ID])).status).toBe(409);
     expect((await create(idsOf([await waiting()]), { name: first.body.data.name })).status).toBe(409);
-    const empty = await create(idsOf([await waiting()]), {
-      start_date: null,
-      end_date: '',
-      delivery_mode: null,
-    });
-    expect(empty.status).toBe(201);
-    expect(empty.body.data).toMatchObject({ code: 'IPP-B-0002', delivery_mode: 'OFFLINE', start_date: null, end_date: null });
-    const oneDate = await create(idsOf([await waiting()]), { end_date: '2026-08-31' });
-    expect(oneDate.body.data).toMatchObject({ code: 'IPP-B-0003', start_date: null, end_date: '2026-08-31' });
+    const noMode = await create(idsOf([await waiting()]), { delivery_mode: null });
+    expect(noMode.status).toBe(201);
+    expect(noMode.body.data).toMatchObject({ code: 'IPP-B-0002', delivery_mode: 'OFFLINE', ...DATES });
+  });
+
+  it('refuses a batch without its start date, its end date or both (null or blank = none), and makes nothing', async () => {
+    await setBatchSize(1);
+    const ids = idsOf([await waiting()]);
+    const start = { field: 'body.start_date', message: 'Start date is required' };
+    const end = { field: 'body.end_date', message: 'End date is required' };
+    for (const start_date of [undefined, null, '', '  ']) {
+      const res = await create(ids, { start_date });
+      expect([res.status, detailsOf(res)]).toEqual([422, [start]]);
+    }
+    for (const end_date of [undefined, null, '']) {
+      const res = await create(ids, { end_date });
+      expect([res.status, detailsOf(res)]).toEqual([422, [end]]);
+    }
+    for (const both of [{ start_date: undefined, end_date: undefined }, { start_date: null, end_date: '' }]) {
+      const res = await create(ids, both);
+      expect([res.status, detailsOf(res)]).toEqual([422, [start, end]]);
+    }
+    expect(await batches()).toBe(0);
+    expect((await create(ids)).status).toBe(201);
   });
 
   it('has exactly the size that is set now, never fewer nor more, and keeps it', async () => {
@@ -245,6 +268,8 @@ describe('POST /manage/batches', () => {
       { field: 'body.name', message: 'Batch name is required' },
       { field: 'body.centre_id', message: 'Centre is required' },
       { field: 'body.ids', message: 'Select at least one student' },
+      { field: 'body.start_date', message: 'Start date is required' },
+      { field: 'body.end_date', message: 'End date is required' },
       { field: 'body.technology', message: 'Please select a technology.' },
     ]);
     const bad = await create([], {

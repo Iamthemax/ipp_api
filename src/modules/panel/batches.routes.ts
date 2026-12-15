@@ -48,7 +48,7 @@ api.post(
   {
     auth: 'panel', can: 'batches.create',
     summary:
-      'Makes a batch of approved students of one district, exactly as many as the batch size of its centre (422 when fewer or more), and sends it to the first officer level that is on',
+      'Makes a batch of approved students of one district, exactly as many as the batch size of its centre (422 when fewer or more), with its start and end dates (both required, the end after the start; 422 otherwise), and sends it to the first officer level that is on',
     returns: 'BatchDetail',
     body: createBatchBody,
     status: 201,
