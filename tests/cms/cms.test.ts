@@ -119,6 +119,7 @@ describe('the public landing page', () => {
       favicon: null,
       updated_at: null,
       registration_open: true,
+      apply_now: { enabled: false, url: null },
     });
   });
 
