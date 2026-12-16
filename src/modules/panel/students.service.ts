@@ -39,8 +39,22 @@ import {
 import { finalShownAs, shownApproval, shownHistory, shownStage, type FinalShownAs } from '../../program/final-view';
 import { technologyCodesOf } from '../masters/technologies.service';
 import { followUpDto } from './follow-ups.service';
-import { countStudents, findStudents } from './students.repository';
+import { executionStatus } from './batches.service';
+import { countStudents, findStudents, type StudentRow } from './students.repository';
 import type { StudentListQuery } from './students.schemas';
+
+/*
+ * The list's student in a batch: the batch's execution status too (Batch Created … Batch Ended, by the rule of the Batches
+ * list), for the badge beside the name. Read only.
+ */
+function withBatchStatus<T extends ReturnType<typeof approvalDto>>(a: T, r: StudentRow): T {
+  if (!a.batch) return a;
+  const execution = executionStatus(
+    { start_date: r.batch_start_date, end_date: r.batch_end_date, started_at: r.batch_started_at, ended_at: r.batch_ended_at },
+    r.batch_ready,
+  );
+  return { ...a, batch: { ...a.batch, execution } };
+}
 
 /* What the Auditor sees of the students: the counts, the list with its filters, and one student in full. */
 
@@ -154,7 +168,7 @@ export async function listStudents(q: StudentListQuery, trash: boolean, user: Pa
         can_delete: !r.auditor_approved,
         /* Approved and in no batch. */
         can_batch: r.approval_stage === 'BATCH' && !r.batch_id,
-        approval: r.status === 'SUBMITTED' ? shownApproval(approvalDto(r), as) : null,
+        approval: r.status === 'SUBMITTED' ? withBatchStatus(shownApproval(approvalDto(r), as), r) : null,
       };
     }),
     meta: pageMeta(q, total),
