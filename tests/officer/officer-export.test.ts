@@ -100,7 +100,7 @@ describe('Export of the Applications list', () => {
       Student: first.name,
       District: first.district.name,
       'Batch code': first.batch.code,
-      Batch: first.batch.name,
+      Batch: `${first.batch.name} (${first.batch.code})`,
       Stage: 'With Divisional Officer',
       'Last step': 'Received from IPP',
       'Last step by': '-',
@@ -241,7 +241,7 @@ describe('Export of the Batches list', () => {
     expect(book.rows).toHaveLength(1);
     expect(book.rows[0]).toMatchObject({
       'Batch code': listed[0]!.code,
-      Batch: listed[0]!.name,
+      Batch: `${listed[0]!.name} (${listed[0]!.code})`,
       District: listed[0]!.district.name,
       Centre: listed[0]!.centre.name,
       'Centre code': listed[0]!.centre.code,

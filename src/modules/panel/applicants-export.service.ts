@@ -10,7 +10,7 @@ import { STAGE_NAME, STAGE_STATUS, STAGES, type MoveAction, type StagePoint } fr
 import { fieldText, namesOf } from '../../program/form';
 import { loadProgram, type Program, type ProgramDocument, type ProgramField } from '../../program/masters';
 import { aadhaarInFull, formOf, type Application } from './common';
-import { checkPdfSize, studentFilterLine, tableOf, type PdfLayout } from './export-common';
+import { batchLabel, checkPdfSize, studentFilterLine, tableOf, type PdfLayout } from './export-common';
 import { statusName } from './follow-ups.service';
 import { allStudents, type ScopedListQuery, type StudentRow } from './students.repository';
 import type { StudentListQuery } from './students.schemas';
@@ -365,7 +365,7 @@ function workbook(data: Snapshot, admin: boolean, { texts, fields }: ReturnType<
       s.final_verified ? 'Verified' : 'Not verified',
       final ? byWithRole(final.by, final.role) : MISSING,
       dateTime(final?.created_at ?? null),
-      text(s.batch_name),
+      batchLabel(s.batch_name, s.batch_code),
       text(s.batch_district),
       dateTime(assigned),
       text(s.follow_up_label ?? s.follow_up_status),
@@ -596,7 +596,7 @@ function detailRecords(data: Snapshot, admin: boolean, { texts, fields }: Return
             ['Documents verified', `${s.verified ?? 0} of ${s.uploaded ?? 0} uploaded`],
             ['All documents verified', p?.documents_verified_at ? `Yes, ${text(p.documents_verified_by)}, ${dateTime(p.documents_verified_at)}` : 'No'],
             ['Final verification', final ? `Verified, ${byWithRole(final.by, final.role)}, ${dateTime(final.created_at)}` : 'Not verified'],
-            ['Batch', s.batch_name ? `${s.batch_name}${s.batch_district ? ` (${s.batch_district})` : ''}` : MISSING],
+            ['Batch', s.batch_name ? `${batchLabel(s.batch_name, s.batch_code)}${s.batch_district ? `, ${s.batch_district}` : ''}` : MISSING],
             ['Batch assignment date', dateTime(assigned)],
             ['Follow-up', text(s.follow_up_label ?? s.follow_up_status)],
             ['Last follow-up', last ? `${dateTime(last.created_at)}, ${text(last.by)}` : MISSING],

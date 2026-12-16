@@ -136,6 +136,18 @@ describe('Student tracking as a PDF (GET /manage/applicants/export.pdf)', () => 
     const form = model.details[0]!.sections.find((s) => s.title === 'Registration form')!;
     expect(form.fields).toEqual(expect.arrayContaining([['Aadhaar Number', a.aadhaar]]));
 
+    /* A student in a batch: "Batch: name (code), district"; one in none: "-". */
+    const b = await makeBatch({ centre, by: superAdmin, name: 'Nashik Batch 1', size: 3 });
+    const inBatch = await makeApplication('DIVISION', { centre, by: superAdmin, batch: b, values: { educational_status: 'Final Year' } });
+    const both = await applicantsPdfModel({ page: 1, limit: 25, educational_status: 'Final Year' } as never, await user(auditor));
+    const batchOf = (name: string) =>
+      both.details
+        .find((d) => d.heading.includes(name))!
+        .sections.flatMap((s) => s.fields)
+        .find(([label]) => label === 'Batch')![1];
+    expect(batchOf(inBatch.student.first_name)).toMatch(/^Nashik Batch 1 \(IPP-B-0001\), \S/);
+    expect(batchOf(a.student.first_name)).toBe('-');
+
     const noExport = await makePanelUser({ permissions: ['students.view'] });
     expect((await bytes('/manage/applicants/export.pdf', noExport.token)).status).toBe(403);
     const bad = await get('/manage/applicants/export.pdf?layout=poster', auditor.token);
@@ -190,16 +202,17 @@ describe('The Batches list as Excel and PDF (GET /manage/batches/export.*)', () 
     expect(head.slice(0, 4)).toEqual(['Sr. No.', 'Batch code', 'Batch name', 'District']);
     expect(head).toEqual(expect.arrayContaining(['Batch Execution Status', 'Where the students are', 'Start date', 'Created by']));
     /* Page and limit are not used: every batch, in the list's order. */
-    expect(rows.map((r) => r['Batch name'])).toEqual(['Nashik Batch 1', 'Nashik Batch 2', 'Pune Batch 1']);
+    /* Every export names a batch "name (code)". */
+    expect(rows.map((r) => r['Batch name'])).toEqual(['Nashik Batch 1 (IPP-B-0001)', 'Nashik Batch 2 (IPP-B-0002)', 'Pune Batch 1 (IPP-B-0003)']);
     expect(rows[0]).toMatchObject({ 'Sr. No.': '1', Centre: 'Nashik Center', 'Batch size': '3', Students: '1', 'Places left': '2', 'Batch Execution Status': 'Batch Created' });
     expect(rows[0]!['Where the students are']).toBe('With Divisional Officer: 1');
     expect(rows[0]!['Created at']).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
 
     /* The same filters as the list; a Centre Auditor sees the batches of their centre only. */
     const searched = await excel('/manage/batches/export.xlsx?search=Pune', superAdmin.token);
-    expect(searched.sheet('Batches').rows.map((r) => r['Batch name'])).toEqual(['Pune Batch 1']);
+    expect(searched.sheet('Batches').rows.map((r) => r['Batch name'])).toEqual(['Pune Batch 1 (IPP-B-0003)']);
     const theirs = await excel('/manage/batches/export.xlsx', auditor.token);
-    expect(theirs.sheet('Batches').rows.map((r) => r['Batch name']).sort()).toEqual(['Nashik Batch 1', 'Nashik Batch 2']);
+    expect(theirs.sheet('Batches').rows.map((r) => r['Batch name']).sort()).toEqual(['Nashik Batch 1 (IPP-B-0001)', 'Nashik Batch 2 (IPP-B-0002)']);
 
     expect((await pdf('/manage/batches/export.pdf?layout=list', auditor.token)).disposition).toMatch(DATED('IPP_Batches', 'pdf'));
     expect((await get('/manage/batches/export.xlsx?status=SOMETIME', auditor.token)).status).toBe(422);
@@ -222,7 +235,7 @@ describe("A batch's students as a PDF (GET /manage/batches/:id/export.pdf)", () 
     const head = model.list.columns.map((c) => c.label);
     const row = Object.fromEntries(head.map((h, i) => [h, model.list.rows[0]![i]]));
     expect(row).toMatchObject({ Mobile: a.student.mobile, Aadhaar: a.aadhaar, 'Approval stage': 'With Divisional Officer' });
-    expect(model.lines).toEqual(expect.arrayContaining(['Batch name: Nashik Batch 1', 'Total students in this batch: 1']));
+    expect(model.lines).toEqual(expect.arrayContaining(['Batch name: Nashik Batch 1 (IPP-B-0001)', 'Total students in this batch: 1']));
     const sections = model.records[0]!.sections.map((s) => s.title);
     expect(sections).toEqual(['Registration form', 'In the batch', 'Documents']);
 
@@ -248,7 +261,7 @@ describe('Batch removals as Excel and PDF (GET /manage/batch-removals/export.*)'
     const { head, rows } = book.sheet('Batch removals');
     expect(head).toEqual(['Sr. No.', 'When', 'What', 'Batch code', 'Batch name', 'Batch dissolved', 'Centre', 'Student', 'Registration ID', 'Reason', 'By']);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ What: 'Removed from batch', 'Batch name': 'Nashik Batch 1', 'Batch dissolved': 'No', Reason: 'Documents to be corrected', By: 'Centre Auditor' });
+    expect(rows[0]).toMatchObject({ What: 'Removed from batch', 'Batch name': 'Nashik Batch 1 (IPP-B-0001)', 'Batch dissolved': 'No', Reason: 'Documents to be corrected', By: 'Centre Auditor' });
     expect((await excel('/manage/batch-removals/export.xlsx?search=nothing-like-this', auditor.token)).sheet('Batch removals').rows).toEqual([]);
     expect((await pdf('/manage/batch-removals/export.pdf?layout=list', auditor.token)).disposition).toMatch(DATED('IPP_Batch_Removals', 'pdf'));
   });

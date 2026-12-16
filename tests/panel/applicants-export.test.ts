@@ -303,7 +303,7 @@ describe('Export to Excel of the student list (GET /manage/applicants/export.xls
       'Batch Name': '-',
       'Batch Assignment Date': '-',
     });
-    expect(at(w.division.student)).toMatchObject({ 'Current Verification Stage': 'With Divisional Officer', 'Batch Name': 'Nashik Batch 1', 'Batch District': 'Nashik' });
+    expect(at(w.division.student)).toMatchObject({ 'Current Verification Stage': 'With Divisional Officer', 'Batch Name': 'Nashik Batch 1 (IPP-B-0001)', 'Batch District': 'Nashik' });
     expect(at(w.division.student)['Batch Assignment Date']).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
     expect(at(w.returned.student)).toMatchObject({ 'Current Verification Stage': 'Sent back to the Auditor', 'Final Verification Status': 'Not verified' });
     expect(at(w.approved.student)).toMatchObject({
@@ -506,7 +506,7 @@ describe('Export to Excel of the student list (GET /manage/applicants/export.xls
     for (const book of [forAdmin, forViewer]) {
       expect(emails(book)).not.toContain(w.draft.student.email);
       expect(book.sheet('Applicants')).toHaveLength(8);
-      expect(row(book, w.returned.student)['Batch Name']).toBe('Nashik Batch 2');
+      expect(row(book, w.returned.student)['Batch Name']).toBe('Nashik Batch 2 (IPP-B-0002)');
     }
     expect(row(forAdmin, w.returned.student)['Batch Assignment Date']).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
     expect(row(forViewer, w.returned.student)['Batch Assignment Date']).toBe('-');

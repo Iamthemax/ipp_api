@@ -134,7 +134,7 @@ describe('GET /manage/batches/:id/export.xlsx', () => {
 
     const techName = (await one<{ n: string }>(`SELECT name_en AS n FROM program_options WHERE id = $1`, [tech]))!.n;
     expect(book.summary).toEqual({
-      'Batch name': 'Nashik Batch – मार्च',
+      'Batch name': 'Nashik Batch – मार्च (IPP-B-0001)',
       Centre: 'Nashik Center (NC-1)',
       'Start date': '05/01/2026',
       'End date': '05/04/2026',

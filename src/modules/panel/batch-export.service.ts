@@ -8,7 +8,7 @@ import { fieldText, referenceNames } from '../../program/form';
 import { loadProgram } from '../../program/masters';
 import { findBatch } from './batches.repository';
 import { aadhaarInFull, formOf, type Application } from './common';
-import { tableOf, type PdfLayout } from './export-common';
+import { batchLabel, tableOf, type PdfLayout } from './export-common';
 
 /*
  * A batch as an Excel workbook (GET /manage/batches/:id/export.xlsx): its saved details, then one row per student of it, at
@@ -111,7 +111,7 @@ async function snapshot(id: string) {
     .sort((x, y) => (order.get(x.code) ?? 0) - (order.get(y.code) ?? 0));
 
   const summary: [string, string][] = [
-    ['Batch name', b.name],
+    ['Batch name', batchLabel(b.name, b.code)],
     ['Centre', b.centre_code ? `${b.centre_name} (${b.centre_code})` : b.centre_name],
     ['Start date', day(b.start_date)],
     ['End date', day(b.end_date)],
@@ -195,6 +195,6 @@ export async function batchPdf(id: string, layout: PdfLayout, as: FinalShownAs):
   const { b, lines, list, records } = await batchPdfModel(id, as);
   const base = baseNameOf(b.name, b.code);
   if (layout === 'details')
-    return { fileName: `${base}_Details.pdf`, data: await detailsPdf({ title: `Batch ${b.name} (details)`, lines, records }) };
-  return { fileName: `${base}.pdf`, data: await listPdf({ title: `Batch ${b.name}`, lines, tables: [list] }) };
+    return { fileName: `${base}_Details.pdf`, data: await detailsPdf({ title: `Batch ${batchLabel(b.name, b.code)} (details)`, lines, records }) };
+  return { fileName: `${base}.pdf`, data: await listPdf({ title: `Batch ${batchLabel(b.name, b.code)}`, lines, tables: [list] }) };
 }

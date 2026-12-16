@@ -41,7 +41,8 @@ export const APPROVAL_JOINS = `
 
 export const APPROVAL_COLUMNS = `p.approval_stage, p.stage_updated_at, p.approved_at, apv.name AS approved_by_name,
   ev.action AS last_action, ev.from_stage AS last_from, ev.to_stage AS last_to, ev.reason AS last_reason,
-  ev.created_at AS last_at, ev.by_name AS last_by, bt.id AS batch_id, bt.name AS batch_name, p.registration_code AS approval_code,
+  ev.created_at AS last_at, ev.by_name AS last_by, bt.id AS batch_id, bt.name AS batch_name, bt.code AS batch_code,
+  p.registration_code AS approval_code,
   bt.district_id AS batch_district_id, btd.name AS batch_district, p.status AS approval_form_status,
   ${DECIDED_BY_AUDITOR('p')} AS decided_before, ${OPEN_RETURN('p')} AS with_candidate, ${HAS_HISTORY('p')} AS has_history`;
 
@@ -58,6 +59,8 @@ export interface ApprovalRow {
   last_by: string | null;
   batch_id: string | null;
   batch_name: string | null;
+  /* The batch's code (IPP-B-0001): the exports name a batch "name (code)". */
+  batch_code: string | null;
   batch_district_id: string | null;
   batch_district: string | null;
   approval_code: string | null;
