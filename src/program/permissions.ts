@@ -151,6 +151,12 @@ export const PERMISSION_MODULES = [
       { key: 'division', label: 'Decide as Divisional Officer' },
       { key: 'coep', label: 'Decide as COEP' },
       { key: 'head_office', label: 'Decide as Head Office' },
+      /*
+       * A batch's start and end dates on the officers' screens (with its status). Without it the status alone: the API sends
+       * no dates (officer.service.ts). Role-wise on Roles, user-wise as the user's own grant or denial on Users. No role
+       * has it unless the Super Admin gives it; the Super Admin has every permission.
+       */
+      { key: 'batch_dates', label: 'See batch start and end dates' },
     ],
   },
 ] as const satisfies readonly PermissionModule[];

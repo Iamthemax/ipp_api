@@ -40,6 +40,10 @@ With every level on (a level that is off is skipped both ways; see "Approval cha
 
 `officer.view` (the officer screens, read-only), `officer.division`, `officer.coep`, `officer.head_office`. Migration 0018 makes
 the roles Divisional Officer, COEP and Head Officer (view + their level); the Super Admin can change them like any role.
+`officer.batch_dates`: a batch's start and end dates (planned, started, ended) on the officer screens; without it GET
+/batches and /batches/:id send them as null and the batch page shows the status alone. Role-wise on Roles, user-wise as the
+user's own grant or denial on Users (`user_permissions`); no role has it until the Super Admin gives it; the Super Admin always
+sees them. The officer exports are not changed by it.
 A Divisional Officer's districts: `panel_user_districts` (Users page, Super Admin only).
 
 A batch's district is its students' district (all of one; the centre's only when none of them has one), not the centre's,

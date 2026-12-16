@@ -99,26 +99,33 @@ const rowDto = (r: ApplicationListRow) => ({
   reasonRequired: r.canDecide && r.decidedHere,
 });
 
-const batchDto = (b: BatchListRow) => ({
+/*
+ * A batch's dates (planned start and end, started and ended at) go only to a user who may see them (officer.batch_dates,
+ * from the role or the user's own grant; the Super Admin always): the others get null, and their screens show the status
+ * alone.
+ */
+export const seesBatchDates = (user: PanelUser): boolean => user.isSuper || user.permissions.has('officer.batch_dates');
+
+const batchDto = (b: BatchListRow, dates: boolean) => ({
   id: b.id,
   code: b.code,
   name: b.name,
   district: { id: b.districtId, name: b.districtName },
   centre: { code: b.centreCode, name: b.centreName },
   size: b.size,
-  startDate: b.startDate,
-  endDate: b.endDate,
+  startDate: dates ? b.startDate : null,
+  endDate: dates ? b.endDate : null,
   deliveryMode: b.deliveryMode,
   technology: b.technologyName,
   sentBy: b.sentBy,
   receivedAt: iso(b.receivedAt),
   status: b.status,
-  startedAt: isoOrNull(b.startedAt),
-  endedAt: isoOrNull(b.endedAt),
+  startedAt: dates ? isoOrNull(b.startedAt) : null,
+  endedAt: dates ? isoOrNull(b.endedAt) : null,
   students: b.students,
   stages: b.stages,
   toDecide: b.toDecide,
-  /* Of the students, approved by COEP: "Approved by COEP" on the batch page. */
+  /* Of the students, approved by COEP (not rejected since); the portal no longer shows it. */
   coepApproved: b.coepApproved,
 });
 
@@ -205,14 +212,15 @@ export async function document(user: PanelUser, res: Response, id: string, code:
 export async function listBatches(user: PanelUser, q: ListBatchesQuery) {
   const { access } = await accessNow(user);
   const { items, total } = await repository.listBatches(access, q);
-  return { items: items.map(batchDto), meta: pageMeta(q, total) };
+  const dates = seesBatchDates(user);
+  return { items: items.map((b) => batchDto(b, dates)), meta: pageMeta(q, total) };
 }
 
 export async function batch(user: PanelUser, id: string) {
   const { access } = await accessNow(user);
   const row = await repository.findBatch(access, id);
   if (!row) throw notFound('Batch');
-  return batchDto(row);
+  return batchDto(row, seesBatchDates(user));
 }
 
 export const districts = () => repository.activeDistricts();
