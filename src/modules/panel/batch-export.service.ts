@@ -77,14 +77,24 @@ async function snapshot(id: string) {
       [members.map((m) => m.id)],
       db,
     );
-    /* Each student's answers as their page shows them (students.service: student), by field key; the Aadhaar number in full. */
+    /*
+     * Each student's answers as their page shows them (students.service: student), by field key; the Aadhaar number in full,
+     * and a date answer as DD/MM/YYYY (as the student and officer exports write it).
+     */
     const texts: Map<string, string>[] = [];
     for (const m of members) {
       const form = formOf(m, program);
       if (program.field('email')?.isActive) form.email ||= m.email;
       const names = await referenceNames(program, form, db);
       const aadhaar = aadhaarInFull(m);
-      texts.push(new Map(program.fields.map((f) => [f.key, fieldText(program, f, form, names, aadhaar).trim()])));
+      texts.push(
+        new Map(
+          program.fields.map((f) => {
+            const v = fieldText(program, f, form, names, aadhaar).trim();
+            return [f.key, f.type === 'DATE' ? day(v) : v];
+          }),
+        ),
+      );
     }
     const uploaded = new Map<string, Set<string>>();
     for (const f of files) uploaded.set(f.application_id, (uploaded.get(f.application_id) ?? new Set()).add(f.document_code));

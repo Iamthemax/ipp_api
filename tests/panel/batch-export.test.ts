@@ -228,6 +228,8 @@ describe('GET /manage/batches/:id/export.xlsx', () => {
     expect(row['Roll Number']).toBe('000123');
     expect(row.Backlogs).toBe('0');
     expect(row['PIN Code']).toBe('012345');
+    /* A date answer reads DD/MM/YYYY, as in the student and officer exports. */
+    expect(row['Date of Birth']).toBe('15/04/2003');
     /* Active, not answered. */
     expect(row.Landmark).toBe('-');
     /* Names of choices, not their stored ids. */
