@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { one, pool, rows } from '../../src/db/pool';
 import { closeDatabase, resetDatabase } from '../helpers/db';
 import { districtId, makeApplication, makeBatch, makeCentre, makePanelUser, type TestPanelUser } from '../helpers/factory';
-import { get, post, put } from '../panel/helpers';
+import { get, patch, post, put } from '../panel/helpers';
 import { CHAIN_EMPTY } from '../../src/modules/officer/officer.service';
 import { NOT_BY_SUPER } from '../../src/modules/panel/common';
 import { DISABILITY_ABOVE_40 } from '../../src/program/constants';
@@ -161,6 +161,64 @@ describe('"Approved by COEP" on a batch', () => {
     expect(await stageOf(id)).toBe('HEAD_OFFICE');
     expect((await get(`/manage/batches/${batch}`, admin.token)).body.data.coep_approved).toBe(0);
     expect((await get(`${BASE}/batches/${batch}`, headOfficer.token)).body.data.coepApproved).toBe(0);
+  });
+});
+
+describe('a batch\'s dates on the officers\' screens (officer.batch_dates)', () => {
+  const datesOf = async (token: string) => {
+    const one1 = (await get(`${BASE}/batches/${batch}`, token)).body.data;
+    const listed = (await get(`${BASE}/batches`, token)).body.data[0];
+    return {
+      status: one1.status,
+      batch: [one1.startDate, one1.endDate, one1.startedAt, one1.endedAt],
+      list: [listed.startDate, listed.endDate, listed.startedAt, listed.endedAt],
+    };
+  };
+  const DATES = expect.arrayContaining([expect.stringMatching(/^\d{4}-\d{2}-\d{2}/)]);
+  const NONE = [null, null, null, null];
+  const started = async () => {
+    await pool.query(`UPDATE batches SET start_date = '2026-12-01', end_date = '2027-02-28', started_at = now() WHERE id = $1`, [batch]);
+  };
+
+  it('without it: the status alone, no dates (the role has none of it by default)', async () => {
+    await inBatch();
+    await started();
+    expect(await datesOf(divisionOfficer.token)).toEqual({ status: 'ONGOING', batch: NONE, list: NONE });
+  });
+
+  it('role-wise: a role with it sees the dates; the Super Admin always does', async () => {
+    await inBatch();
+    await started();
+    /* officer.view: every form (a level sees only the forms that reached it). */
+    const withDates = await makePanelUser({ permissions: ['officer.view', 'officer.batch_dates'] });
+    for (const token of [withDates.token, admin.token]) {
+      const seen = await datesOf(token);
+      expect(seen.status).toBe('ONGOING');
+      expect(seen.batch.slice(0, 2)).toEqual(['2026-12-01', '2027-02-28']);
+      expect(seen.batch[2]).not.toBeNull();
+      expect(seen.list).toEqual(seen.batch);
+    }
+  });
+
+  it('user-wise: the user\'s own grant gives the dates, a denial takes them away from a role that has them', async () => {
+    await inBatch();
+    await started();
+    const grant = await patch(`/manage/users/${divisionOfficer.id}`, admin.token, { permissions: [{ permission: 'officer.batch_dates', allowed: true }] });
+    expect(grant.status).toBe(200);
+    expect((await datesOf(divisionOfficer.token)).batch).toEqual(DATES);
+
+    const roleWith = await makePanelUser({ permissions: ['officer.view', 'officer.batch_dates'] });
+    const deny = await patch(`/manage/users/${roleWith.id}`, admin.token, { permissions: [{ permission: 'officer.batch_dates', allowed: false }] });
+    expect(deny.status).toBe(200);
+    expect((await datesOf(roleWith.token)).batch).toEqual(NONE);
+  });
+
+  it('is offered on the Roles page (the catalogue), and only the Super Admin sets it', async () => {
+    const catalogue = (await get('/manage/permissions', admin.token)).body.data;
+    const officer = catalogue.find((m: { key: string }) => m.key === 'officer');
+    expect(officer.actions).toContainEqual(expect.objectContaining({ key: 'officer.batch_dates', label: 'See batch start and end dates' }));
+    const byOfficer = await patch(`/manage/users/${divisionOfficer.id}`, headOfficer.token, { permissions: [{ permission: 'officer.batch_dates', allowed: true }] });
+    expect(byOfficer.status).toBe(403);
   });
 });
 
