@@ -9,7 +9,7 @@ import { removalRecords } from './batch-removals.service';
 import type { RemovalListQuery } from './batch-removals.schemas';
 import type { BatchExecution, BatchListQuery } from './batches.schemas';
 import { listBatches } from './batches.service';
-import { checkPdfSize, fileName, MISSING, sheetOf, tableOf } from './export-common';
+import { batchLabel, checkPdfSize, fileName, MISSING, sheetOf, tableOf } from './export-common';
 
 /*
  * The Excel and PDF of the lists that are not of students: the Batches list and the Batch removals records. Each is every
@@ -117,7 +117,7 @@ export async function batchesExcel(q: BatchListQuery, user: PanelUser, as: Final
   const body = list.map((b, i) => [
     String(i + 1),
     b.code,
-    b.name,
+    batchLabel(b.name, b.code),
     text(b.district.name),
     text(b.centre.name),
     text(b.centre.code),
@@ -167,7 +167,7 @@ export async function batchesPdf(q: BatchListQuery, user: PanelUser, as: FinalSh
     list.map((b, i) => [
       String(i + 1),
       b.code,
-      b.name,
+      batchLabel(b.name, b.code),
       text(b.district.name),
       text(b.centre.name),
       technologyOf(b),
@@ -193,7 +193,7 @@ async function removalRows(q: RemovalListQuery, user: PanelUser) {
     dateTime(r.at),
     r.action === 'DISSOLVE' ? 'Batch dissolved' : 'Removed from batch',
     text(r.batch.code),
-    text(r.batch.name),
+    batchLabel(r.batch.name, r.batch.code),
     r.batch.dissolved ? 'Yes' : 'No',
     text(r.centre.name),
     text(r.student?.name),

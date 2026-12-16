@@ -8,7 +8,7 @@ import { SHEET_MAX_ROWS, xlsxBook, type SheetRow } from '../../lib/xlsx';
 import { fieldText, namesOf } from '../../program/form';
 import { loadProgram, type ProgramDocument, type ProgramField } from '../../program/masters';
 import { aadhaarInFull, formOf, type Application } from '../panel/common';
-import { checkPdfSize, tableOf, type PdfLayout } from '../panel/export-common';
+import { batchLabel, checkPdfSize, tableOf, type PdfLayout } from '../panel/export-common';
 import { STAGE_LABELS, STAGES, type BatchStatus, type Stage } from './officer.access';
 import { officerRepository as repository, type ApplicationListRow, type BatchListRow, type EventRow } from './officer.repository';
 import type { ListApplicationsQuery, ListBatchesQuery } from './officer.schemas';
@@ -124,7 +124,7 @@ const applicationCells = (r: ApplicationListRow, names: boolean): (string | null
     r.name,
     text(r.districtName),
     text(r.batchCode),
-    text(r.batchName),
+    batchLabel(r.batchName, r.batchCode),
     text(r.category),
     /* The batch's centre; the form's own answer when the batch's is not known. */
     text(r.batchCentreName || r.centre),
@@ -362,7 +362,7 @@ const BATCH_HEADINGS = [
 
 const batchCells = (b: BatchListRow, names: boolean): (string | null)[] => [
   b.code,
-  b.name,
+  batchLabel(b.name, b.code),
   text(b.districtName),
   text(b.centreName),
   text(b.centreCode),
@@ -417,7 +417,7 @@ export async function batchesPdf(user: PanelUser, q: ListBatchesQuery): Promise<
     items.map((b, i) => [
       String(i + 1),
       b.code,
-      b.name,
+      batchLabel(b.name, b.code),
       text(b.districtName),
       text(b.centreName),
       `${b.students} / ${b.size}`,

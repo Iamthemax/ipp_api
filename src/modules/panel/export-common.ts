@@ -14,6 +14,10 @@ import type { StudentListQuery } from './students.schemas';
 export const MISSING = '-';
 export type PdfLayout = 'list' | 'details';
 
+/* A batch as every export names it: "Pune Batch 1 (IPP-B-0001)"; the name alone without a code, MISSING without a name. */
+export const batchLabel = (name: string | null | undefined, code: string | null | undefined): string =>
+  name ? (code ? `${name} (${code})` : name) : MISSING;
+
 /* Refused when a PDF would be too long to be of use: the Excel workbook holds them all. */
 export function checkPdfSize(rows: number, layout: PdfLayout) {
   if (rows > (layout === 'details' ? PDF_MAX_RECORDS : PDF_MAX_ROWS)) throw AppError.conflict(PDF_TOO_LARGE, 'EXPORT_TOO_LARGE');
