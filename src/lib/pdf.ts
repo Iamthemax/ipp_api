@@ -34,6 +34,11 @@ export interface PdfColumn {
   label: string;
   /* How wide, against the other columns; by default as wide as its texts (within limits). */
   weight?: number;
+  /*
+   * A text the column always shows on one line, e.g. a date ('00/00/0000') or a heading word ('Students'): the column is at
+   * least that wide, the space taken from the columns without one. Without it a date can break ("14/12/20" over "26").
+   */
+  fit?: string;
 }
 export interface PdfTable {
   /* A heading over the table, when the file has more than one. */
@@ -129,8 +134,15 @@ function footers(doc: Doc, title: string) {
 
 const bottomOf = (doc: Doc) => doc.page.height - doc.page.margins.bottom;
 
-/* The columns' widths: by weight, or as wide as their texts (the first rows), each at least a little. */
-function widthsOf(table: PdfTable, width: number): number[] {
+const PAD = 2.5;
+
+/*
+ * The columns' widths: by weight, or as wide as their texts (the first rows), each at least a little. A column with a fit text is
+ * then at least as wide as that text (in bold, the wider of the two fonts, at the table's size), and the columns without one
+ * share what is left in the same proportions. When the fit columns would take most of the page (60%), the widths stay by
+ * weight alone. Exported for its test.
+ */
+export function widthsOf(doc: Doc, table: PdfTable, width: number, size: number): number[] {
   const sample = table.rows.slice(0, 300);
   const weights = table.columns.map((c, i) => {
     if (c.weight) return c.weight;
@@ -138,16 +150,23 @@ function widthsOf(table: PdfTable, width: number): number[] {
     return Math.min(Math.max(longest, 3), 36);
   });
   const sum = weights.reduce((a, b) => a + b, 0) || 1;
-  return weights.map((w) => (w / sum) * width);
+  const byWeight = weights.map((w) => (w / sum) * width);
+  if (!table.columns.some((c) => c.fit)) return byWeight;
+  doc.font('B').fontSize(size);
+  const least = table.columns.map((c) => (c.fit ? doc.widthOfString(c.fit) + PAD * 2 + 1 : 0));
+  const fitted = byWeight.map((w, i) => (least[i] ? Math.max(w, least[i]!) : w));
+  const fixed = fitted.reduce((a, w, i) => a + (least[i] ? w : 0), 0);
+  const free = byWeight.reduce((a, w, i) => a + (least[i] ? 0 : w), 0);
+  if (fixed > width * 0.6 || free <= 0) return byWeight;
+  const scale = (width - fixed) / free;
+  return fitted.map((w, i) => (least[i] ? w : w * scale));
 }
-
-const PAD = 2.5;
 
 function drawTable(doc: Doc, table: PdfTable) {
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
-  const widths = widthsOf(table, width);
   const size = table.columns.length > 14 ? 6.5 : table.columns.length > 9 ? 7.5 : 8.5;
+  const widths = widthsOf(doc, table, width, size);
   const heightOf = (cells: string[], font: 'R' | 'B') => {
     doc.font(font).fontSize(size);
     return Math.max(...cells.map((c, i) => doc.heightOfString(c, { width: widths[i]! - PAD * 2 }))) + PAD * 2;

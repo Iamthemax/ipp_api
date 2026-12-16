@@ -402,17 +402,18 @@ export async function batchesPdf(user: PanelUser, q: ListBatchesQuery): Promise<
   const table = tableOf(
     [
       { label: '#', weight: 3 },
-      'Batch code',
+      { label: 'Batch code', fit: 'IPP-B-0000' },
       'Batch',
-      'District',
+      { label: 'District', fit: 'District' },
       'Centre',
-      { label: 'Students', weight: 7 },
+      { label: 'Students', weight: 7, fit: 'Students' },
       'Batch status',
-      { label: 'Start date', weight: 8 },
-      { label: 'End date', weight: 8 },
+      /* A date on one line ("14/12/2026", never "14/12/20" over "26"); Received on breaks between its day and time. */
+      { label: 'Start date', weight: 8, fit: '00/00/0000' },
+      { label: 'End date', weight: 8, fit: '00/00/0000' },
       'Where they are now',
-      { label: 'To decide', weight: 6 },
-      'Received on',
+      { label: 'To decide', weight: 6, fit: 'decide' },
+      { label: 'Received on', fit: '00/00/0000' },
     ],
     items.map((b, i) => [
       String(i + 1),

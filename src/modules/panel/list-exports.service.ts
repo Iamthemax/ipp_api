@@ -153,16 +153,17 @@ export async function batchesPdf(q: BatchListQuery, user: PanelUser, as: FinalSh
   const table = tableOf(
     [
       { label: '#', weight: 3 },
-      'Batch code',
+      { label: 'Batch code', fit: 'IPP-B-0000' },
       'Batch name',
-      'District',
+      { label: 'District', fit: 'District' },
       'Centre',
-      'Technology',
-      { label: 'Students', weight: 7 },
+      { label: 'Technology', fit: 'Technology' },
+      { label: 'Students', weight: 7, fit: 'Students' },
       'Batch Execution Status',
       'Where the students are',
-      { label: 'Start date', weight: 8 },
-      { label: 'End date', weight: 8 },
+      /* A date on one line ("14/12/2026", never "14/12/20" over "26"). */
+      { label: 'Start date', weight: 8, fit: '00/00/0000' },
+      { label: 'End date', weight: 8, fit: '00/00/0000' },
     ],
     list.map((b, i) => [
       String(i + 1),
