@@ -101,6 +101,15 @@ export interface StudentRow extends ApprovalRow, FilterRow {
   returned_at: Date | null;
   /* Ever approved by the Auditor: the record can no longer be deleted. */
   auditor_approved: boolean;
+  /*
+   * The student's batch (null: in none): its dates, whether it was started and ended, and whether every student in it is
+   * final approved, for its execution status (the badge beside the name in the Applicants list).
+   */
+  batch_start_date: string | null;
+  batch_end_date: string | null;
+  batch_started_at: Date | null;
+  batch_ended_at: Date | null;
+  batch_ready: boolean;
 }
 
 /* By name (A–Z or Z–A; the same names newest first), or by when the account was created. */
@@ -119,7 +128,11 @@ const rowsOf = (order: string) => `
          ${FILTER_COLUMNS}, ${APPROVAL_COLUMNS},
          (SELECT r.created_at FROM application_returns r WHERE r.application_id = p.id AND r.resubmitted_at IS NULL)
            AS returned_at,
-         ${AUDITOR_APPROVED} AS auditor_approved
+         ${AUDITOR_APPROVED} AS auditor_approved,
+         bt.start_date AS batch_start_date, bt.end_date AS batch_end_date, bt.started_at AS batch_started_at,
+         bt.ended_at AS batch_ended_at,
+         (bt.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM applications m WHERE m.batch_id = bt.id AND m.deleted_at IS NULL
+                                            AND m.approval_stage IS DISTINCT FROM 'APPROVED')) AS batch_ready
   FROM page JOIN student_accounts a ON a.id = page.id ${APPLICATION}
   ${FILTER_JOINS}${APPROVAL_JOINS}${DOCUMENT_COUNTS}
   LEFT JOIN LATERAL (
