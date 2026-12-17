@@ -53,10 +53,11 @@ recorded); then each officer level with at least one approval: "COEP Approved" a
 approved them all (`at`), "COEP: 12/30" while only some (`at` null). A level with no approval, or switched off now, has no
 line (shown again once on; the old ADMIN level, which has no switch, while it has approvals). An approval counts while not
 cleared, also after a later rejection; MOVE is no approval. Counted over every student of the batch, whatever the user may
-see, so every login shows the same. Read only: worked out from `approval_events`, nothing is stored. The PDF of the Batches
-list (the centre's /manage/batches/export.pdf and the officers' /batches/export.pdf) has it as a column in the same place,
-the same lines, "COEP Approved – 20/01/2027" or "COEP: 12/30" (export-common `approvalStatusText`); the Excel
-workbooks do not.
+see, so every login shows the same. Read only: worked out from `approval_events`, nothing is stored. The Batches pages show
+a whole level with the day and 24-hour time of `at` in Asia/Kolkata, "COEP Approved – 20/01/2027, 14:35" (portal ui.tsx
+`fmtDateTime24`; the day and the time are kept on one line), and a partial one with no date, "COEP: 12/30". The PDF of the
+Batches list (the centre's /manage/batches/export.pdf and the officers' /batches/export.pdf) has it as a column in the same
+place, the same lines (export-common `approvalStatusText`, APP_TIMEZONE); the Excel workbooks do not.
 
 A batch's district is its students' district (all of one; the centre's only when none of them has one), not the centre's,
 and the Divisional Officer of that district decides it. So students of another district than their centre's go in a batch of

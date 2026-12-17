@@ -40,8 +40,8 @@ export interface PdfColumn {
    */
   fit?: string;
   /*
-   * Its texts keep their line breaks ("COEP Approved – 20/01/2027" over "Sarthi / Head Office: 12/30"); every other column
-   * shows a text on as many lines as its width needs. The spaces of each line are still made one, a no-break space kept.
+   * Its texts keep their line breaks ("COEP Approved – 20/01/2027, 14:35" over "Sarthi / Head Office: 12/30"); every other
+   * column shows a text on as many lines as its width needs. The spaces of each line are still made one, a no-break space kept.
    */
   lines?: boolean;
 }
