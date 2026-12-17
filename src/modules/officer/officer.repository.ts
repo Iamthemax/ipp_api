@@ -113,7 +113,7 @@ const EVENT_COLUMNS = `${EVENT_NAME} AS "event",
   CASE WHEN e.from_stage IN ('AUDITOR', 'BATCH') THEN 'AUDITOR' ELSE ${sarthiStage('e.from_stage')} END AS "from",
   ${sarthiStage('e.to_stage')} AS "to", e.reason,
   coalesce(e.actor_name, pu.name, 'IPP') AS "by",
-  coalesce(e.actor_role, CASE WHEN e.from_stage IN ('AUDITOR', 'BATCH') THEN 'IPP Auditor' END) AS "role", e.created_at AS "at"`;
+  coalesce(e.actor_role, CASE WHEN e.from_stage IN ('AUDITOR', 'BATCH') THEN 'TP Auditor' END) AS "role", e.created_at AS "at"`;
 const EVENTS_OF = (application: string) => `FROM approval_events e LEFT JOIN panel_users pu ON pu.id = e.panel_user_id
   WHERE e.application_id = ${application} AND ${OFFICERS_EVENT}`;
 

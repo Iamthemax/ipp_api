@@ -11,7 +11,7 @@ The link to Sarthi is removed: the officers always decide here.
 
 `Stage = 'AUDITOR' | 'DIVISION' | 'COEP' | 'HEAD_OFFICE' | 'SUPER_ADMIN' | 'APPROVED'` (Sarthi's names). In the database:
 `AUDITOR` = `approval_stage` NULL (a form in a batch, sent back to the Auditor), `SUPER_ADMIN` = `ADMIN`; the others are the same.
-`stageLabel`: With IPP Auditor, With Divisional Officer, With COEP, With Head Office, With Super Admin, Final approved.
+`stageLabel`: With TP Auditor, With Divisional Officer, With COEP, With Head Office, With Super Admin, Final approved.
 
 With every level on (a level that is off is skipped both ways; see "Approval chain switches" below):
 
@@ -45,6 +45,18 @@ the roles Divisional Officer, COEP and Head Officer (view + their level); the Su
 user's own grant or denial on Users (`user_permissions`); no role has it until the Super Admin gives it; the Super Admin always
 sees them. The officer exports are not changed by it.
 A Divisional Officer's districts: `panel_user_districts` (Users page, Super Admin only).
+
+Batch Approval Status (`approvalStatus` on GET /batches and /batches/:id; `approval_status` on the centre's /manage/batches;
+program/approval.ts `batchApproval`): `lines`, one per level that has approved students now in the batch, in order. First
+always "TP Auditor Approved" (the Auditor's latest approval or sending on of one of them; the batch's creation if none is
+recorded); then each officer level with at least one approval: "COEP Approved" and the latest of its approvals once it has
+approved them all (`at`), "COEP: 12/30" while only some (`at` null). A level with no approval, or switched off now, has no
+line (shown again once on; the old ADMIN level, which has no switch, while it has approvals). An approval counts while not
+cleared, also after a later rejection; MOVE is no approval. Counted over every student of the batch, whatever the user may
+see, so every login shows the same. Read only: worked out from `approval_events`, nothing is stored. The PDF of the Batches
+list (the centre's /manage/batches/export.pdf and the officers' /batches/export.pdf) has it as a column in the same place,
+the same lines, "COEP Approved – 20/01/2027" or "COEP: 12/30" (export-common `approvalStatusText`); the Excel
+workbooks do not.
 
 A batch's district is its students' district (all of one; the centre's only when none of them has one), not the centre's,
 and the Divisional Officer of that district decides it. So students of another district than their centre's go in a batch of

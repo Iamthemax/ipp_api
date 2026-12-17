@@ -13,7 +13,7 @@ import { DISABILITY_ABOVE_40 } from '../../program/constants';
 export const STAGES = ['AUDITOR', 'DIVISION', 'COEP', 'HEAD_OFFICE', 'SUPER_ADMIN', 'APPROVED'] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS: Readonly<Record<Stage, string>> = {
-  AUDITOR: 'With IPP Auditor',
+  AUDITOR: 'With TP Auditor',
   DIVISION: 'With Divisional Officer',
   COEP: 'With COEP',
   HEAD_OFFICE: 'With Head Office',
@@ -45,7 +45,7 @@ export const LEVEL_ROLES: Readonly<Record<Level, string>> = {
   HEAD_OFFICE: 'Head Officer',
   SUPER_ADMIN: 'Super Admin',
 };
-export const AUDITOR_ROLE = 'IPP Auditor';
+export const AUDITOR_ROLE = 'TP Auditor';
 export const EVENTS = ['RECEIVED', 'RESUBMITTED', 'CORRECTED', 'APPROVED', 'REJECTED', 'MOVED'] as const;
 export type OfficerEvent = (typeof EVENTS)[number];
 export const BULK_MAX = 500;

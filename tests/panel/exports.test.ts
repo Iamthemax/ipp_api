@@ -3,8 +3,12 @@ import { pool } from '../../src/db/pool';
 import { loadPanelUser, type PanelUser } from '../../src/http/auth';
 import { applicantsPdfModel } from '../../src/modules/panel/applicants-export.service';
 import { batchPdfModel } from '../../src/modules/panel/batch-export.service';
+import { batchListQuery } from '../../src/modules/panel/batches.schemas';
+import { approvalStatusText } from '../../src/modules/panel/export-common';
+import { batchesPdfModel } from '../../src/modules/panel/list-exports.service';
 import { closeDatabase, resetDatabase } from '../helpers/db';
-import { makeApplication, makeBatch, makeCentre, makePanelUser, type TestPanelUser } from '../helpers/factory';
+import { tableLayout } from '../helpers/pdf-table';
+import { districtId, makeApplication, makeBatch, makeCentre, makePanelUser, type TestPanelUser } from '../helpers/factory';
 import { bytes, get, post, put, unzip } from './helpers';
 
 /*
@@ -218,6 +222,75 @@ describe('The Batches list as Excel and PDF (GET /manage/batches/export.*)', () 
     expect((await get('/manage/batches/export.xlsx?status=SOMETIME', auditor.token)).status).toBe(422);
     const none = await makePanelUser({ permissions: ['students.view'] });
     expect((await bytes('/manage/batches/export.pdf', none.token)).status).toBe(403);
+  });
+});
+
+describe('Batch Approval Status on the Batches list PDF', () => {
+  /* A day where the program is run (Asia/Kolkata): DD/MM/YYYY. */
+  const ist = (at: string | Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date(at));
+
+  it('the text: a line per level, "Approved" and its day where the program is run, "n/m" while only some; "-" without students', () => {
+    expect(
+      approvalStatusText({
+        lines: [
+          /* 20:00 in London is the next day in India. */
+          { level: 'AUDITOR', name: 'TP Auditor', approved: 30, students: 30, at: new Date('2027-01-09T20:00:00Z') },
+          { level: 'DIVISION', name: 'Divisional Officer', approved: 30, students: 30, at: new Date('2027-01-15T06:00:00Z') },
+          { level: 'COEP', name: 'COEP', approved: 30, students: 30, at: new Date('2027-01-20T06:00:00Z') },
+          { level: 'HEAD_OFFICE', name: 'Sarthi / Head Office', approved: 12, students: 30, at: null },
+        ],
+      }),
+    ).toBe(
+      [
+        'TP Auditor Approved\u00a0– 10/01/2027',
+        'Divisional Officer Approved\u00a0– 15/01/2027',
+        'COEP Approved\u00a0– 20/01/2027',
+        'Sarthi / Head Office: 12/30',
+      ].join('\n'),
+    );
+    expect(approvalStatusText(null)).toBe('-');
+  });
+
+  it('a column before the batch\'s status, as the Batches page shows it; the Excel is not changed', async () => {
+    const b1 = await makeBatch({ centre, by: superAdmin, name: 'Nashik Batch 1', size: 3 });
+    await makeBatch({ centre, by: superAdmin, name: 'Nashik Batch 2', size: 3 });
+    const first = await makeApplication('DIVISION', { centre, by: superAdmin, batch: b1 });
+    const second = await makeApplication('DIVISION', { centre, by: superAdmin, batch: b1 });
+    const officer = await makePanelUser({ permissions: ['officer.view', 'officer.division'] }, { name: 'DO One' });
+    await pool.query(`INSERT INTO panel_user_districts (user_id, district_id) VALUES ($1, $2)`, [officer.id, await districtId()]);
+    const approve = async (id: string) => expect((await post(`/manage/officer/applications/${id}/approve`, officer.token, {})).status).toBe(200);
+    await approve(first.applicationId);
+
+    const read = async () => {
+      const model = await batchesPdfModel(batchListQuery.parse({ sortBy: 'name', sortOrder: 'ASC' }), await user(auditor), 'APPROVED');
+      const table = model.tables[0]!;
+      const head = table.columns.map((c) => c.label);
+      const listed = (await get('/manage/batches?sortBy=name&sortOrder=ASC', auditor.token)).body.data;
+      return { head, table, listed, cell: (row: number) => table.rows[row]![head.indexOf('Batch Approval Status')] };
+    };
+    const one = await read();
+    expect(one.head.slice(5, 9)).toEqual(['Technology', 'Students', 'Batch Approval Status', 'Batch Execution Status']);
+    expect(one.table.columns.find((c) => c.label === 'Batch Approval Status')).toMatchObject({ lines: true });
+    /* One of two approved by the Divisional Officer: the TP Auditor's line, then "Divisional Officer: 1/2". */
+    const status = one.listed[0].approval_status;
+    expect(status.lines).toMatchObject([{ level: 'AUDITOR' }, { level: 'DIVISION', approved: 1, students: 2, at: null }]);
+    expect(one.cell(0)).toBe(`TP Auditor Approved\u00a0– ${ist(status.lines[0].at)}\nDivisional Officer: 1/2`);
+    /* No students: no status. */
+    expect(one.listed[1].approval_status).toBeNull();
+    expect(one.cell(1)).toBe('-');
+
+    await approve(second.applicationId);
+    const both = await read();
+    const [auditorLine, divisionLine] = both.listed[0].approval_status.lines;
+    expect(both.cell(0)).toBe(`TP Auditor Approved\u00a0– ${ist(auditorLine.at)}\nDivisional Officer Approved\u00a0– ${ist(divisionLine.at)}`);
+    /* The page still holds a date on one line in every date column, and every word of the new column on one line. */
+    const layout = tableLayout(one.table);
+    for (const label of ['Start date', 'End date']) expect(layout.fits(label, '00/00/0000'), label).toBe(true);
+    expect(layout.fits('Batch Execution Status', 'Scheduled')).toBe(true);
+    for (const word of one.cell(0)!.split(/[ \n]/)) expect(layout.fits('Batch Approval Status', word), word).toBe(true);
+
+    expect((await pdf('/manage/batches/export.pdf?layout=list', auditor.token)).pages).toBeGreaterThan(0);
+    expect((await excel('/manage/batches/export.xlsx', auditor.token)).sheet('Batches').head).not.toContain('Batch Approval Status');
   });
 });
 

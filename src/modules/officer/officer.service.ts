@@ -3,6 +3,7 @@ import { one, pool, rows, transaction, type Db } from '../../db/pool';
 import type { PanelUser } from '../../http/auth';
 import { AppError } from '../../http/errors';
 import { pageMeta } from '../../lib/paging';
+import { batchApproval, type BatchApproval } from '../../program/approval';
 import {
   anyLevelOn,
   CHAIN_KEY,
@@ -106,7 +107,7 @@ const rowDto = (r: ApplicationListRow) => ({
  */
 export const seesBatchDates = (user: PanelUser): boolean => user.isSuper || user.permissions.has('officer.batch_dates');
 
-const batchDto = (b: BatchListRow, dates: boolean) => ({
+const batchDto = (b: BatchListRow, dates: boolean, approval: BatchApproval | null) => ({
   id: b.id,
   code: b.code,
   name: b.name,
@@ -127,6 +128,11 @@ const batchDto = (b: BatchListRow, dates: boolean) => ({
   toDecide: b.toDecide,
   /* Of the students, approved by COEP (not rejected since); the portal no longer shows it. */
   coepApproved: b.coepApproved,
+  /*
+   * Batch Approval Status (program/approval.ts batchApproval): the latest level that approved all its students, and when.
+   * Over every student of the batch, as every login shows it (not only those the user sees).
+   */
+  approvalStatus: approval ? { lines: approval.lines.map((l) => ({ ...l, at: isoOrNull(l.at) })) } : null,
 });
 
 const chainDto = (c: Chain) => ({ division: c.division, coep: c.coep, headOffice: c.headOffice });
@@ -213,14 +219,15 @@ export async function listBatches(user: PanelUser, q: ListBatchesQuery) {
   const { access } = await accessNow(user);
   const { items, total } = await repository.listBatches(access, q);
   const dates = seesBatchDates(user);
-  return { items: items.map((b) => batchDto(b, dates)), meta: pageMeta(q, total) };
+  const approval = await batchApproval(items.map((b) => b.id));
+  return { items: items.map((b) => batchDto(b, dates, approval.get(b.id) ?? null)), meta: pageMeta(q, total) };
 }
 
 export async function batch(user: PanelUser, id: string) {
   const { access } = await accessNow(user);
   const row = await repository.findBatch(access, id);
   if (!row) throw notFound('Batch');
-  return batchDto(row, seesBatchDates(user));
+  return batchDto(row, seesBatchDates(user), (await batchApproval([row.id])).get(row.id) ?? null);
 }
 
 export const districts = () => repository.activeDistricts();

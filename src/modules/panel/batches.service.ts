@@ -6,7 +6,7 @@ import type { PanelUser } from '../../http/auth';
 import { AppError, ERROR_CODES } from '../../http/errors';
 import { today } from '../../lib/dates';
 import { pageMeta } from '../../lib/paging';
-import { approvalDto, batchProgress, recordMove, type BatchProgress } from '../../program/approval';
+import { approvalDto, batchApproval, batchProgress, recordMove, type BatchProgress } from '../../program/approval';
 import { allVerified } from '../../program/document-checks';
 import { filterDto } from '../../program/filters';
 import { loadProgram } from '../../program/masters';
@@ -141,7 +141,7 @@ const runDto = (b: BatchRow, p: BatchProgress) => ({
 /* Batches as listed, each with where its students are now. */
 async function batchDtos(list: BatchRow[], db: Db) {
   const ids = list.map((b) => b.id);
-  const progress = await batchProgress(ids, db);
+  const [progress, approval] = await Promise.all([batchProgress(ids, db), batchApproval(ids, db)]);
   return list.map((b) => ({
     id: b.id,
     code: b.code,
@@ -152,6 +152,8 @@ async function batchDtos(list: BatchRow[], db: Db) {
     ...progress.get(b.id)!,
     capacity: capacityOf(b.size, progress.get(b.id)!.students),
     run: runDto(b, progress.get(b.id)!),
+    /* Batch Approval Status (program/approval.ts batchApproval): a line for each level that has approved its students. */
+    approval_status: approval.get(b.id) ?? null,
     /* How many of its students chose another center than the batch's. */
     other_centre: b.other_centre,
     start_date: b.start_date,

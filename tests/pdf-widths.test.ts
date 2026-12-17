@@ -52,6 +52,19 @@ describe('PDF list column widths', () => {
     expect(w[1]!).toBeLessThan(before[1]!);
   });
 
+  it('a column that keeps its line breaks (lines) is as wide as its longest line, not as its whole text', () => {
+    const d = doc();
+    const two = (lines?: boolean): PdfTable => ({
+      columns: [{ label: 'A' }, { label: 'B', ...(lines ? { lines } : {}) }],
+      rows: [['x'.repeat(20), `${'y'.repeat(10)}\n${'z'.repeat(10)}`]],
+    });
+    const [a, b] = widthsOf(d, two(true), WIDTH, SIZE);
+    expect(b! / a!).toBeCloseTo(10 / 20, 5);
+    /* Without it the break is a space: one text of 21. */
+    const [a2, b2] = widthsOf(d, two(), WIDTH, SIZE);
+    expect(b2! / a2!).toBeCloseTo(21 / 20, 5);
+  });
+
   it('keeps the widths by weight when the fit texts would take most of the page', () => {
     const d = doc();
     const huge = 'A very long text that no column can hold on one line of a landscape page';

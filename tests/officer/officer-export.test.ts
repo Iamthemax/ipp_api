@@ -1,6 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { pool } from '../../src/db/pool';
+import { loadPanelUser } from '../../src/http/auth';
+import { batchesPdfModel } from '../../src/modules/officer/officer.export';
+import { listBatchesQuery } from '../../src/modules/officer/officer.schemas';
 import { closeDatabase, resetDatabase } from '../helpers/db';
+import { tableLayout } from '../helpers/pdf-table';
 import { districtId, makeApplication, makeBatch, makeCentre, makePanelUser, type TestPanelUser } from '../helpers/factory';
 import { bytes, get, post, unzip } from '../panel/helpers';
 
@@ -247,7 +251,7 @@ describe('Export of the Batches list', () => {
       'Centre code': listed[0]!.centre.code,
       'Batch status': 'Not started',
       'Approved by COEP': '1',
-      'Sent by': 'IPP Auditor',
+      'Sent by': 'TP Auditor',
     });
     const forAdmin = await exported(`${BASE}/batches/export.xlsx`, admin.token);
     expect(forAdmin.rows[0]).toMatchObject({
@@ -255,7 +259,7 @@ describe('Export of the Batches list', () => {
       'Where they are now': 'Divisional Officer 1 · Head Office 1',
       'Approved by COEP': '1',
     });
-    expect(forAdmin.rows[0]!['Sent by']).not.toBe('IPP Auditor');
+    expect(forAdmin.rows[0]!['Sent by']).not.toBe('TP Auditor');
     expect((await bytes(`${BASE}/batches/export.xlsx`, auditor.token)).status).toBe(403);
   });
 
@@ -276,6 +280,39 @@ describe('PDF of the Batches list', () => {
     expect(res.headers['content-disposition']).toMatch(/IPP_Officer_Batches_\d{4}-\d{2}-\d{2}\.pdf/);
     expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
     expect((await bytes(`${BASE}/batches/export.pdf`, auditor.token)).status).toBe(403);
+  });
+
+  it('Batch Approval Status before Batch status: counted over every student of the batch, the same for every officer', async () => {
+    const first = await inBatch();
+    const second = await inBatch();
+    expect((await post(`${BASE}/applications/${first}/approve`, divisionOfficer.token, {})).status).toBe(200);
+    const ist = (at: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date(at));
+    const read = async (officer: TestPanelUser) => {
+      const table = (await batchesPdfModel((await loadPanelUser(officer.id))!, listBatchesQuery.parse({}))).tables[0]!;
+      const head = table.columns.map((c) => c.label);
+      const listed = (await get(`${BASE}/batches`, officer.token)).body.data[0];
+      return { head, table, listed, cell: table.rows[0]![head.indexOf('Batch Approval Status')] };
+    };
+    /* The COEP officer sees only the form the Divisional Officer sent on, yet the status is the batch's: the same as the DO's. */
+    const forDo = await read(divisionOfficer);
+    const forCoep = await read(coep);
+    expect(forDo.head.slice(4, 8)).toEqual(['Centre', 'Students', 'Batch Approval Status', 'Batch status']);
+    expect(forDo.listed.approvalStatus.lines).toMatchObject([{ level: 'AUDITOR' }, { level: 'DIVISION', approved: 1, students: 2, at: null }]);
+    expect(forDo.cell).toBe(`TP Auditor Approved\u00a0– ${ist(forDo.listed.approvalStatus.lines[0].at)}\nDivisional Officer: 1/2`);
+    expect(forCoep.listed.approvalStatus).toEqual(forDo.listed.approvalStatus);
+    expect(forCoep.cell).toBe(forDo.cell);
+    /* The page still holds a date on one line in every date column, and every word of the new column on one line. */
+    const layout = tableLayout(forDo.table);
+    for (const label of ['Start date', 'End date', 'Received on']) expect(layout.fits(label, '00/00/0000'), label).toBe(true);
+    for (const word of ['Ongoing', 'started']) expect(layout.fits('Batch status', word), word).toBe(true);
+    for (const word of forDo.cell!.split(/[ \n]/)) expect(layout.fits('Batch Approval Status', word), word).toBe(true);
+
+    expect((await post(`${BASE}/applications/${second}/approve`, divisionOfficer.token, {})).status).toBe(200);
+    const after = await read(coep);
+    const [auditorLine, divisionLine] = after.listed.approvalStatus.lines;
+    expect(after.cell).toBe(`TP Auditor Approved\u00a0– ${ist(auditorLine.at)}\nDivisional Officer Approved\u00a0– ${ist(divisionLine.at)}`);
+    /* The Excel is not changed. */
+    expect((await exported(`${BASE}/batches/export.xlsx`, coep.token)).head).not.toContain('Batch Approval Status');
   });
 
   it('writes nothing', async () => {

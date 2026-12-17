@@ -72,6 +72,8 @@ const BATCH_KEYS = [
   'rejected',
   /* "Approved by COEP": how many of its students COEP has approved. */
   'coep_approved',
+  /* Batch Approval Status: the latest level that approved all its students, and when. */
+  'approval_status',
   'other_centre',
   'start_date',
   'end_date',

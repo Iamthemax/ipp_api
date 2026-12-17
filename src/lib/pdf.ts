@@ -39,6 +39,11 @@ export interface PdfColumn {
    * least that wide, the space taken from the columns without one. Without it a date can break ("14/12/20" over "26").
    */
   fit?: string;
+  /*
+   * Its texts keep their line breaks ("COEP Approved – 20/01/2027" over "Sarthi / Head Office: 12/30"); every other column
+   * shows a text on as many lines as its width needs. The spaces of each line are still made one, a no-break space kept.
+   */
+  lines?: boolean;
 }
 export interface PdfTable {
   /* A heading over the table, when the file has more than one. */
@@ -77,8 +82,14 @@ function madeAt(at: Date): string {
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
 }
 
-const shown = (v: string | null | undefined) => {
-  const t = (v ?? '').replace(/\s+/g, ' ').trim();
+const shown = (v: string | null | undefined, lines = false) => {
+  const t = lines
+    ? (v ?? '')
+        .split('\n')
+        .map((l) => l.replace(/[^\S\u00a0]+/g, ' ').trim())
+        .filter(Boolean)
+        .join('\n')
+    : (v ?? '').replace(/\s+/g, ' ').trim();
   if (!t) return MISSING;
   return [...t].length > CELL_MAX ? `${[...t].slice(0, CELL_MAX - 1).join('')}…` : t;
 };
@@ -146,7 +157,7 @@ export function widthsOf(doc: Doc, table: PdfTable, width: number, size: number)
   const sample = table.rows.slice(0, 300);
   const weights = table.columns.map((c, i) => {
     if (c.weight) return c.weight;
-    const longest = Math.max([...c.label].length * 0.8, ...sample.map((r) => [...shown(r[i])].length));
+    const longest = Math.max([...c.label].length * 0.8, ...sample.flatMap((r) => shown(r[i], c.lines).split('\n').map((l) => [...l].length)));
     return Math.min(Math.max(longest, 3), 36);
   });
   const sum = weights.reduce((a, b) => a + b, 0) || 1;
@@ -200,7 +211,7 @@ function drawTable(doc: Doc, table: PdfTable) {
     doc.fillColor('#111');
   }
   table.rows.forEach((row, n) => {
-    const cells = table.columns.map((_, i) => shown(row[i]));
+    const cells = table.columns.map((c, i) => shown(row[i], c.lines));
     if (!fits(heightOf(cells, 'R'))) {
       doc.addPage();
       doc.y = doc.page.margins.top;

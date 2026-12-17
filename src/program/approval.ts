@@ -1,4 +1,5 @@
 import { one, pool, rows, type Db } from '../db/pool';
+import { readChain } from './chain';
 import { STAGE_NAME, STAGE_STATUS, type ApprovalStage, type MoveAction, type StagePoint } from './constants';
 import { OPEN_RETURN } from './returns';
 
@@ -274,6 +275,106 @@ export async function batchProgress(ids: string[], db: Db = pool): Promise<Map<s
     b.students += r.n;
     b.rejected += r.rejected;
     b.coep_approved += r.coep_approved;
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------------------------------ the batch's approval status */
+
+/*
+ * Batch Approval Status, on the Batches list of every login (the centre's, and the officers' and the Super Admin's) and on its
+ * PDF: a line for each level that has given its approval to students now in the batch, in the order the levels decide.
+ *
+ * - The TP Auditor's line first, always: "TP Auditor Approved", the latest time the Auditor approved one of its
+ *   students or sent them on (the batch's creation when no such approval is recorded). Every student of a batch was
+ *   approved by the Auditor to be in it.
+ * - Then a line for each officer level that has approved at least one of them: all of them, "COEP Approved" and the latest
+ *   of its approvals of them; some of them, "COEP: 12/30" without a date. A level that has approved none has no line.
+ * - A level the Super Admin has switched off has no line, whatever it approved before; once on again it has. The old Super
+ *   Admin level (ADMIN: no longer reached, no switch) has a line while it has approvals.
+ * - A student's approval at a level counts while it is not cleared (Clear History), also after a later rejection: the line
+ *   stays (a rejection shows in Where it is now and Rejected). MOVE (the final decision changed hands) is no approval.
+ * - The same for everybody: counted over every student of the batch, whatever the user may see of it. Read only.
+ */
+export const APPROVAL_LEVELS = ['AUDITOR', 'DIVISION', 'COEP', 'HEAD_OFFICE', 'ADMIN'] as const;
+export type ApprovalLevel = (typeof APPROVAL_LEVELS)[number];
+export const APPROVAL_LEVEL_NAME: Readonly<Record<ApprovalLevel, string>> = {
+  AUDITOR: 'TP Auditor',
+  DIVISION: 'Divisional Officer',
+  COEP: 'COEP',
+  HEAD_OFFICE: 'Sarthi / Head Office',
+  /* The Super Admin's final approval while Head Office was off: no longer reached (OFFICER_STAGES). */
+  ADMIN: 'Super Admin',
+};
+export interface ApprovalLine {
+  level: ApprovalLevel;
+  /* "COEP". */
+  name: string;
+  /* How many of the batch's students the level has approved, of how many. */
+  approved: number;
+  students: number;
+  /* Every one of them approved ("COEP Approved"): the latest of those approvals; null while only some are ("COEP: 12/30"). */
+  at: Date | null;
+}
+export interface BatchApproval {
+  /* The TP Auditor's first, then the officer levels in order. */
+  lines: ApprovalLine[];
+}
+
+/* The approval status of each batch (null = it has no students). */
+export async function batchApproval(ids: string[], db: Db = pool): Promise<Map<string, BatchApproval | null>> {
+  const out = new Map<string, BatchApproval | null>(ids.map((id) => [id, null]));
+  if (!ids.length) return out;
+  /* Per batch and level: how many of its students that level has approved (not cleared), and its latest approval of them. */
+  const found = await rows<{
+    batch_id: string;
+    students: number;
+    created_at: Date;
+    level: ApprovalLevel | null;
+    approved: number;
+    at: Date | null;
+  }>(
+    `WITH m AS (SELECT p.id, p.batch_id FROM applications p WHERE p.batch_id = ANY($1::uuid[]) AND p.deleted_at IS NULL),
+          s AS (SELECT b.id AS batch_id, b.created_at, (SELECT count(*)::int FROM m WHERE m.batch_id = b.id) AS students
+                  FROM batches b WHERE b.id = ANY($1::uuid[])),
+          a AS (SELECT m.batch_id, m.id,
+                       CASE WHEN e.from_stage IN ('AUDITOR', 'BATCH') THEN 'AUDITOR' ELSE e.from_stage END AS level,
+                       max(e.created_at) AS at
+                  FROM m JOIN approval_events e ON e.application_id = m.id
+                 WHERE e.cleared_at IS NULL AND e.action = 'APPROVE'
+                 GROUP BY 1, 2, 3)
+     SELECT s.batch_id, s.students, s.created_at, a.level, count(a.id)::int AS approved, max(a.at) AS at
+       FROM s LEFT JOIN a ON a.batch_id = s.batch_id
+      GROUP BY s.batch_id, s.students, s.created_at, a.level`,
+    [ids],
+    db,
+  );
+  const batches = new Map<string, { students: number; created: Date; levels: Map<string, { approved: number; at: Date }> }>();
+  for (const r of found) {
+    const b = batches.get(r.batch_id) ?? { students: r.students, created: r.created_at, levels: new Map() };
+    if (r.level && r.at) b.levels.set(r.level, { approved: r.approved, at: r.at });
+    batches.set(r.batch_id, b);
+  }
+  const chain = await readChain(db);
+  const on: Readonly<Record<ApprovalLevel, boolean>> = {
+    AUDITOR: true,
+    DIVISION: chain.division,
+    COEP: chain.coep,
+    HEAD_OFFICE: chain.headOffice,
+    ADMIN: true,
+  };
+  for (const [id, b] of batches) {
+    if (!b.students) continue;
+    const lines: ApprovalLine[] = [
+      { level: 'AUDITOR', name: APPROVAL_LEVEL_NAME.AUDITOR, approved: b.students, students: b.students, at: b.levels.get('AUDITOR')?.at ?? b.created },
+    ];
+    for (const level of APPROVAL_LEVELS) {
+      const got = level === 'AUDITOR' || !on[level] ? undefined : b.levels.get(level);
+      if (!got?.approved) continue;
+      const all = got.approved >= b.students;
+      lines.push({ level, name: APPROVAL_LEVEL_NAME[level], approved: got.approved, students: b.students, at: all ? got.at : null });
+    }
+    out.set(id, { lines });
   }
   return out;
 }
