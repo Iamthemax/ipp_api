@@ -62,7 +62,7 @@ export const seesNames = (user: PanelUser): boolean =>
 const EVENT_LABEL: Record<string, string> = {
   RECEIVED: 'Received from IPP',
   RESUBMITTED: 'Received again after the correction',
-  CORRECTED: 'Corrected by the IPP Auditor',
+  CORRECTED: 'Corrected by the TP Auditor',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   MOVED: 'Moved: an approval level was switched off',
@@ -75,7 +75,7 @@ const who = (e: EventRow, names: boolean) =>
 const BATCH_STATUS: Record<BatchStatus, string> = { NOT_STARTED: 'Not started', ONGOING: 'Ongoing', ENDED: 'Ended' };
 const DELIVERY_MODE: Record<BatchListRow['deliveryMode'], string> = { OFFLINE: 'Offline (classroom)', ONLINE: 'Online', BLENDED: 'Blended' };
 const PLACE: Record<Stage, string> = {
-  AUDITOR: 'IPP Auditor',
+  AUDITOR: 'TP Auditor',
   DIVISION: 'Divisional Officer',
   COEP: 'COEP',
   HEAD_OFFICE: 'Head Office',
@@ -377,8 +377,8 @@ const batchCells = (b: BatchListRow, names: boolean): (string | null)[] => [
   places(b.stages),
   count(b.toDecide),
   count(b.coepApproved),
-  /* The IPP Auditor who sent it, by name for a user who sees names. */
-  names && b.sentBy ? b.sentBy : 'IPP Auditor',
+  /* The TP Auditor who sent it, by name for a user who sees names. */
+  names && b.sentBy ? b.sentBy : 'TP Auditor',
   dateTime(b.receivedAt),
 ];
 

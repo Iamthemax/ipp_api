@@ -165,6 +165,7 @@ describe('"Approved by COEP" on a batch', () => {
 });
 
 describe('Batch Approval Status', () => {
+  type Line = { level: string; name: string; approved: number; students: number; at: string | null };
   /* The same on the centre's batch and list and on the officers' batch and list (every login); also checks they agree. */
   const statusOf = async (officer: TestPanelUser = admin) => {
     const centre = (await get(`/manage/batches/${batch}`, auditor.token)).body.data.approval_status;
@@ -174,7 +175,7 @@ describe('Batch Approval Status', () => {
     expect(centreList.approval_status).toEqual(centre);
     expect(one1).toEqual(centre);
     expect(listed.approvalStatus).toEqual(centre);
-    return centre as { level: string; label: string; at: string; next: unknown };
+    return centre as { lines: Line[] };
   };
   /* The latest approval of the batch's students at these stages that is not cleared. */
   const latest = async (...from: string[]) =>
@@ -185,88 +186,92 @@ describe('Batch Approval Status', () => {
     ))!.at.toISOString();
   const approve = (id: string, by: TestPanelUser, reason?: string) =>
     post(`${BASE}/applications/${id}/approve`, by.token, reason ? { reason } : {});
+  /* The TP Auditor's line, always first. */
+  const auditorLine = async (students: number): Promise<Line> => ({
+    level: 'AUDITOR',
+    name: 'TP Auditor',
+    approved: students,
+    students,
+    at: await latest('AUDITOR', 'BATCH'),
+  });
+  /* An officer level's line: approved all (with the date of its latest approval) or some (no date). */
+  const done = async (level: string, name: string, students: number): Promise<Line> => ({ level, name, approved: students, students, at: await latest(level) });
+  const some = (level: string, name: string, approved: number, students: number): Line => ({ level, name, approved, students, at: null });
 
-  it('the latest level that approved every student, and when; the same in every login; kept after a rejection', async () => {
+  it('a line per level that has approved, in order; the same in every login; kept after a rejection', async () => {
     const one1 = await inBatch();
     const two = await inBatch();
-    /* No officer has approved them all: the Centre Auditor's, when they were sent on. */
-    expect(await statusOf()).toEqual({ level: 'AUDITOR', label: 'Centre Auditor Approved', at: await latest('AUDITOR', 'BATCH'), next: null });
+    /* No officer approval yet: the TP Auditor's line alone, when they were sent on. */
+    expect(await statusOf()).toEqual({ lines: [await auditorLine(2)] });
     expect((await approve(one1, divisionOfficer)).status).toBe(200);
-    /* One of two: not the batch's yet, told as next. */
-    expect(await statusOf(divisionOfficer)).toEqual({
-      level: 'AUDITOR',
-      label: 'Centre Auditor Approved',
-      at: await latest('AUDITOR', 'BATCH'),
-      next: { level: 'DIVISION', name: 'Divisional Officer', approved: 1, students: 2 },
-    });
+    /* One of two: "Divisional Officer: 1/2", no date. */
+    expect(await statusOf(divisionOfficer)).toEqual({ lines: [await auditorLine(2), some('DIVISION', 'Divisional Officer', 1, 2)] });
     expect((await approve(two, divisionOfficer)).status).toBe(200);
-    expect(await statusOf(divisionOfficer)).toEqual({
-      level: 'DIVISION',
-      label: 'Divisional Officer Approved',
-      at: await latest('DIVISION'),
-      next: null,
-    });
+    expect(await statusOf(divisionOfficer)).toEqual({ lines: [await auditorLine(2), await done('DIVISION', 'Divisional Officer', 2)] });
     for (const id of [one1, two]) expect((await approve(id, coep)).status).toBe(200);
-    const byCoep = { level: 'COEP', label: 'COEP Approved', at: await latest('COEP'), next: null };
-    expect(await statusOf(coep)).toEqual(byCoep);
-    /* The Head Office approves one and rejects the other back to COEP: COEP's approval stays the batch's, with its date. */
+    const byCoep = [await auditorLine(2), await done('DIVISION', 'Divisional Officer', 2), await done('COEP', 'COEP', 2)];
+    expect(await statusOf(coep)).toEqual({ lines: byCoep });
+    /* The Head Office approves one and rejects the other back to COEP: every line stays, the Head Office's 1/2. */
     expect((await approve(one1, headOfficer)).status).toBe(200);
     expect((await post(`${BASE}/applications/${two}/reject`, headOfficer.token, { reason: 'Photo is not clear' })).status).toBe(200);
     expect(await stageOf(two)).toBe('COEP');
-    expect(await statusOf(headOfficer)).toEqual({
-      ...byCoep,
-      next: { level: 'HEAD_OFFICE', name: 'Sarthi / Head Office', approved: 1, students: 2 },
-    });
-    /* COEP approves it again: the latest COEP approval is the date now; then the Head Office approves it, finally. */
+    expect(await statusOf(headOfficer)).toEqual({ lines: [...byCoep, some('HEAD_OFFICE', 'Sarthi / Head Office', 1, 2)] });
+    /* COEP approves it again: its line has the latest COEP approval now; then the Head Office approves it, finally. */
     expect((await approve(two, coep, 'Photo checked again')).status).toBe(200);
-    expect((await statusOf(coep)).at).toBe(await latest('COEP'));
+    expect((await statusOf(coep)).lines[2]!.at).toBe(await latest('COEP'));
     /* The Head Office decided it before: a second approval, with a reason. */
     expect((await approve(two, headOfficer, 'Photo is clear now')).status).toBe(200);
     expect(await stageOf(two)).toBe('APPROVED');
     expect(await statusOf(headOfficer)).toEqual({
-      level: 'HEAD_OFFICE',
-      label: 'Sarthi / Head Office Approved',
-      at: await latest('HEAD_OFFICE'),
-      next: null,
+      lines: [
+        await auditorLine(2),
+        await done('DIVISION', 'Divisional Officer', 2),
+        await done('COEP', 'COEP', 2),
+        await done('HEAD_OFFICE', 'Sarthi / Head Office', 2),
+      ],
     });
   });
 
-  it('a level switched off approves nobody: moved past it, the batch keeps the level before', async () => {
+  it('a level switched off has no line, whatever it approved before; once on again it has', async () => {
     const one1 = await inBatch();
     const two = await inBatch();
+    expect((await approve(one1, divisionOfficer)).status).toBe(200);
+    expect((await statusOf()).lines.map((l) => l.level)).toEqual(['AUDITOR', 'DIVISION']);
     expect((await put(`${BASE}/chain`, admin.token, { division: false })).status).toBe(200);
-    expect(await stageOf(one1)).toBe('COEP');
-    expect((await statusOf(coep)).level).toBe('AUDITOR');
+    expect(await stageOf(two)).toBe('COEP');
+    expect(await statusOf(coep)).toEqual({ lines: [await auditorLine(2)] });
     for (const id of [one1, two]) expect((await approve(id, coep)).status).toBe(200);
-    expect(await statusOf(coep)).toMatchObject({ level: 'COEP', label: 'COEP Approved', next: null });
+    expect(await statusOf(coep)).toEqual({ lines: [await auditorLine(2), await done('COEP', 'COEP', 2)] });
+    /* On again: the Divisional Officer's approval of one of them shows again. */
+    expect((await put(`${BASE}/chain`, admin.token, { division: true })).status).toBe(200);
+    expect(await statusOf(coep)).toEqual({
+      lines: [await auditorLine(2), some('DIVISION', 'Divisional Officer', 1, 2), await done('COEP', 'COEP', 2)],
+    });
   });
 
-  it('counts every student in the batch now: one added or whose history is cleared takes it back a level', async () => {
-    /* No students: nothing approved. */
+  it('counts every student in the batch now: one added or whose history is cleared makes a level\'s line n/m again', async () => {
+    /* No students: no status. */
     expect((await get(`/manage/batches/${batch}`, auditor.token)).body.data.approval_status).toBeNull();
     const one1 = await inBatch();
     expect((await approve(one1, divisionOfficer)).status).toBe(200);
-    expect((await statusOf()).level).toBe('DIVISION');
+    expect(await statusOf()).toEqual({ lines: [await auditorLine(1), await done('DIVISION', 'Divisional Officer', 1)] });
     const made = await makeApplication('DIVISION', { centre, by: admin, batch });
     const added = made.applicationId;
-    expect(await statusOf()).toMatchObject({
-      level: 'AUDITOR',
-      next: { level: 'DIVISION', approved: 1, students: 2 },
-    });
+    expect(await statusOf()).toEqual({ lines: [await auditorLine(2), some('DIVISION', 'Divisional Officer', 1, 2)] });
     expect((await approve(added, divisionOfficer)).status).toBe(200);
     const byDivision = await statusOf();
-    expect(byDivision.level).toBe('DIVISION');
-    /* Sent back by COEP and then by the Divisional Officer, to the Auditor: the Divisional Officer's approval stays the batch's. */
+    expect(byDivision).toEqual({ lines: [await auditorLine(2), await done('DIVISION', 'Divisional Officer', 2)] });
+    /* Sent back by COEP and then by the Divisional Officer, to the Auditor: the Divisional Officer's line stays. */
     expect((await post(`${BASE}/applications/${added}/reject`, coep.token, { reason: 'Photo is not clear' })).status).toBe(200);
     expect((await post(`${BASE}/applications/${added}/reject`, divisionOfficer.token, { reason: 'Photo is not clear' })).status).toBe(200);
     expect(await stageOf(added)).toBeNull();
     expect(await statusOf()).toEqual(byDivision);
     /* Cleared history (Clear History, while back with the Auditor) is no approval any more. */
     expect((await post(`/manage/applicants/${made.student.id}/history/clear`, admin.token, {})).status).toBe(200);
-    expect(await statusOf()).toMatchObject({ level: 'AUDITOR', at: await latest('AUDITOR', 'BATCH'), next: { level: 'DIVISION', approved: 1 } });
+    expect(await statusOf()).toEqual({ lines: [await auditorLine(2), some('DIVISION', 'Divisional Officer', 1, 2)] });
     /* Taken out of the batch: no longer counted. */
     await pool.query(`UPDATE applications SET batch_id = NULL WHERE id = $1`, [added]);
-    expect(await statusOf()).toMatchObject({ level: 'DIVISION', at: await latest('DIVISION'), next: null });
+    expect(await statusOf()).toEqual({ lines: [await auditorLine(1), await done('DIVISION', 'Divisional Officer', 1)] });
   });
 });
 

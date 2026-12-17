@@ -152,7 +152,7 @@ async function batchDtos(list: BatchRow[], db: Db) {
     ...progress.get(b.id)!,
     capacity: capacityOf(b.size, progress.get(b.id)!.students),
     run: runDto(b, progress.get(b.id)!),
-    /* Batch Approval Status (program/approval.ts batchApproval): the latest level that approved all its students, and when. */
+    /* Batch Approval Status (program/approval.ts batchApproval): a line for each level that has approved its students. */
     approval_status: approval.get(b.id) ?? null,
     /* How many of its students chose another center than the batch's. */
     other_centre: b.other_centre,

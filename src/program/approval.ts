@@ -1,4 +1,5 @@
 import { one, pool, rows, type Db } from '../db/pool';
+import { readChain } from './chain';
 import { STAGE_NAME, STAGE_STATUS, type ApprovalStage, type MoveAction, type StagePoint } from './constants';
 import { OPEN_RETURN } from './returns';
 
@@ -281,35 +282,43 @@ export async function batchProgress(ids: string[], db: Db = pool): Promise<Map<s
 /* ------------------------------------------------------------------------------------------ the batch's approval status */
 
 /*
- * Batch Approval Status, on the Batches list of every login (the centre's, and the officers' and the Super Admin's): the
- * latest level that has approved every student now in the batch, and when (the latest of its approvals of them).
+ * Batch Approval Status, on the Batches list of every login (the centre's, and the officers' and the Super Admin's) and on its
+ * PDF: a line for each level that has given its approval to students now in the batch, in the order the levels decide.
  *
- * - All students: a level that has approved some of them but not all yet is not the batch's; it is told as next (COEP:
- *   12/30). Until an officer level has approved them all, the batch is the Centre Auditor's: the latest time the Auditor
- *   approved one of its students or sent them on (the batch's creation when no such approval is recorded).
- * - A student's approval at a level counts while it is not cleared (Clear History), also after a later rejection: the batch
- *   keeps showing its latest approval (a rejection shows in Where it is now and Rejected).
- * - A level that is switched off approves nobody, so it is never the batch's; MOVE (the final decision changed hands) is no
- *   approval.
+ * - The TP Auditor's line first, always: "TP Auditor Approved", the latest time the Auditor approved one of its
+ *   students or sent them on (the batch's creation when no such approval is recorded). Every student of a batch was
+ *   approved by the Auditor to be in it.
+ * - Then a line for each officer level that has approved at least one of them: all of them, "COEP Approved" and the latest
+ *   of its approvals of them; some of them, "COEP: 12/30" without a date. A level that has approved none has no line.
+ * - A level the Super Admin has switched off has no line, whatever it approved before; once on again it has. The old Super
+ *   Admin level (ADMIN: no longer reached, no switch) has a line while it has approvals.
+ * - A student's approval at a level counts while it is not cleared (Clear History), also after a later rejection: the line
+ *   stays (a rejection shows in Where it is now and Rejected). MOVE (the final decision changed hands) is no approval.
  * - The same for everybody: counted over every student of the batch, whatever the user may see of it. Read only.
  */
 export const APPROVAL_LEVELS = ['AUDITOR', 'DIVISION', 'COEP', 'HEAD_OFFICE', 'ADMIN'] as const;
 export type ApprovalLevel = (typeof APPROVAL_LEVELS)[number];
 export const APPROVAL_LEVEL_NAME: Readonly<Record<ApprovalLevel, string>> = {
-  AUDITOR: 'Centre Auditor',
+  AUDITOR: 'TP Auditor',
   DIVISION: 'Divisional Officer',
   COEP: 'COEP',
   HEAD_OFFICE: 'Sarthi / Head Office',
   /* The Super Admin's final approval while Head Office was off: no longer reached (OFFICER_STAGES). */
   ADMIN: 'Super Admin',
 };
-export interface BatchApproval {
+export interface ApprovalLine {
   level: ApprovalLevel;
-  /* "COEP Approved". */
-  label: string;
-  at: Date;
-  /* The next level that has approved some of the students, not all yet; null = none. */
-  next: { level: ApprovalLevel; name: string; approved: number; students: number } | null;
+  /* "COEP". */
+  name: string;
+  /* How many of the batch's students the level has approved, of how many. */
+  approved: number;
+  students: number;
+  /* Every one of them approved ("COEP Approved"): the latest of those approvals; null while only some are ("COEP: 12/30"). */
+  at: Date | null;
+}
+export interface BatchApproval {
+  /* The TP Auditor's first, then the officer levels in order. */
+  lines: ApprovalLine[];
 }
 
 /* The approval status of each batch (null = it has no students). */
@@ -346,19 +355,26 @@ export async function batchApproval(ids: string[], db: Db = pool): Promise<Map<s
     if (r.level && r.at) b.levels.set(r.level, { approved: r.approved, at: r.at });
     batches.set(r.batch_id, b);
   }
+  const chain = await readChain(db);
+  const on: Readonly<Record<ApprovalLevel, boolean>> = {
+    AUDITOR: true,
+    DIVISION: chain.division,
+    COEP: chain.coep,
+    HEAD_OFFICE: chain.headOffice,
+    ADMIN: true,
+  };
   for (const [id, b] of batches) {
     if (!b.students) continue;
-    const approved = (l: ApprovalLevel) => b.levels.get(l)?.approved ?? 0;
-    /* The highest officer level that has approved them all; else the Centre Auditor. */
-    let level: ApprovalLevel = 'AUDITOR';
-    for (const l of APPROVAL_LEVELS) if (l !== 'AUDITOR' && approved(l) >= b.students) level = l;
-    const after = APPROVAL_LEVELS.slice(APPROVAL_LEVELS.indexOf(level) + 1).find((l) => approved(l) > 0);
-    out.set(id, {
-      level,
-      label: `${APPROVAL_LEVEL_NAME[level]} Approved`,
-      at: b.levels.get(level)?.at ?? b.created,
-      next: after ? { level: after, name: APPROVAL_LEVEL_NAME[after], approved: approved(after), students: b.students } : null,
-    });
+    const lines: ApprovalLine[] = [
+      { level: 'AUDITOR', name: APPROVAL_LEVEL_NAME.AUDITOR, approved: b.students, students: b.students, at: b.levels.get('AUDITOR')?.at ?? b.created },
+    ];
+    for (const level of APPROVAL_LEVELS) {
+      const got = level === 'AUDITOR' || !on[level] ? undefined : b.levels.get(level);
+      if (!got?.approved) continue;
+      const all = got.approved >= b.students;
+      lines.push({ level, name: APPROVAL_LEVEL_NAME[level], approved: got.approved, students: b.students, at: all ? got.at : null });
+    }
+    out.set(id, { lines });
   }
   return out;
 }

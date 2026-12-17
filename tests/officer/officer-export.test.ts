@@ -251,7 +251,7 @@ describe('Export of the Batches list', () => {
       'Centre code': listed[0]!.centre.code,
       'Batch status': 'Not started',
       'Approved by COEP': '1',
-      'Sent by': 'IPP Auditor',
+      'Sent by': 'TP Auditor',
     });
     const forAdmin = await exported(`${BASE}/batches/export.xlsx`, admin.token);
     expect(forAdmin.rows[0]).toMatchObject({
@@ -259,7 +259,7 @@ describe('Export of the Batches list', () => {
       'Where they are now': 'Divisional Officer 1 · Head Office 1',
       'Approved by COEP': '1',
     });
-    expect(forAdmin.rows[0]!['Sent by']).not.toBe('IPP Auditor');
+    expect(forAdmin.rows[0]!['Sent by']).not.toBe('TP Auditor');
     expect((await bytes(`${BASE}/batches/export.xlsx`, auditor.token)).status).toBe(403);
   });
 
@@ -297,8 +297,8 @@ describe('PDF of the Batches list', () => {
     const forDo = await read(divisionOfficer);
     const forCoep = await read(coep);
     expect(forDo.head.slice(4, 8)).toEqual(['Centre', 'Students', 'Batch Approval Status', 'Batch status']);
-    expect(forDo.listed.approvalStatus).toMatchObject({ label: 'Centre Auditor Approved', next: { name: 'Divisional Officer', approved: 1, students: 2 } });
-    expect(forDo.cell).toBe(`Centre Auditor Approved\u00a0– ${ist(forDo.listed.approvalStatus.at)}\nDivisional Officer: 1/2`);
+    expect(forDo.listed.approvalStatus.lines).toMatchObject([{ level: 'AUDITOR' }, { level: 'DIVISION', approved: 1, students: 2, at: null }]);
+    expect(forDo.cell).toBe(`TP Auditor Approved\u00a0– ${ist(forDo.listed.approvalStatus.lines[0].at)}\nDivisional Officer: 1/2`);
     expect(forCoep.listed.approvalStatus).toEqual(forDo.listed.approvalStatus);
     expect(forCoep.cell).toBe(forDo.cell);
     /* The page still holds a date on one line in every date column, and every word of the new column on one line. */
@@ -309,8 +309,8 @@ describe('PDF of the Batches list', () => {
 
     expect((await post(`${BASE}/applications/${second}/approve`, divisionOfficer.token, {})).status).toBe(200);
     const after = await read(coep);
-    expect(after.listed.approvalStatus.label).toBe('Divisional Officer Approved');
-    expect(after.cell).toBe(`Divisional Officer Approved\u00a0– ${ist(after.listed.approvalStatus.at)}`);
+    const [auditorLine, divisionLine] = after.listed.approvalStatus.lines;
+    expect(after.cell).toBe(`TP Auditor Approved\u00a0– ${ist(auditorLine.at)}\nDivisional Officer Approved\u00a0– ${ist(divisionLine.at)}`);
     /* The Excel is not changed. */
     expect((await exported(`${BASE}/batches/export.xlsx`, coep.token)).head).not.toContain('Batch Approval Status');
   });

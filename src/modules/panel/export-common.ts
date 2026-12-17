@@ -22,16 +22,18 @@ export const batchLabel = (name: string | null | undefined, code: string | null 
 
 const approvalDay = new Intl.DateTimeFormat('en-GB', { timeZone: env.APP_TIMEZONE, day: '2-digit', month: '2-digit', year: 'numeric' });
 /*
- * A batch's Batch Approval Status as the Batches pages show it, for the column of their PDF list (PdfColumn lines): the level and
- * the day of its latest approval where the program is run, "COEP Approved – 20/01/2027", and on a line of its own how far the
- * next level has got, "Sarthi / Head Office: 12/30"; MISSING for a batch without students. As on the screen, a no-break space
- * before the dash, so a narrow column never starts a line with it.
+ * A batch's Batch Approval Status as the Batches pages show it, for the column of their PDF list (PdfColumn lines): a line per
+ * level, "COEP Approved – 20/01/2027" (the day of its latest approval, where the program is run) once it has approved every
+ * student, "Sarthi / Head Office: 12/30" while only some; MISSING for a batch without students. As on the screen, a no-break
+ * space before the dash, so a narrow column never starts a line with it.
  */
 export function approvalStatusText(a: BatchApproval | null | undefined): string {
-  if (!a) return MISSING;
-  const p = Object.fromEntries(approvalDay.formatToParts(a.at).map((x) => [x.type, x.value]));
-  const line = `${a.label}\u00a0– ${p.day}/${p.month}/${p.year}`;
-  return a.next ? `${line}\n${a.next.name}: ${a.next.approved}/${a.next.students}` : line;
+  if (!a?.lines.length) return MISSING;
+  const day = (at: Date) => {
+    const p = Object.fromEntries(approvalDay.formatToParts(at).map((x) => [x.type, x.value]));
+    return `${p.day}/${p.month}/${p.year}`;
+  };
+  return a.lines.map((l) => (l.at ? `${l.name} Approved\u00a0– ${day(l.at)}` : `${l.name}: ${l.approved}/${l.students}`)).join('\n');
 }
 /*
  * Its column of a PDF list. No fit text: one as wide as "Approved – 00/00/0000" would leave the fit columns more than the page's

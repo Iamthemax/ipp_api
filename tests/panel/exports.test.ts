@@ -229,18 +229,25 @@ describe('Batch Approval Status on the Batches list PDF', () => {
   /* A day where the program is run (Asia/Kolkata): DD/MM/YYYY. */
   const ist = (at: string | Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date(at));
 
-  it('the text: the level and its day where the program is run, the next level on a line of its own; "-" without students', () => {
-    /* 20:00 in London is the next day in India. */
-    const at = new Date('2027-01-09T20:00:00Z');
-    expect(approvalStatusText({ level: 'COEP', label: 'COEP Approved', at, next: null })).toBe('COEP Approved\u00a0– 10/01/2027');
+  it('the text: a line per level, "Approved" and its day where the program is run, "n/m" while only some; "-" without students', () => {
     expect(
       approvalStatusText({
-        level: 'COEP',
-        label: 'COEP Approved',
-        at,
-        next: { level: 'HEAD_OFFICE', name: 'Sarthi / Head Office', approved: 12, students: 30 },
+        lines: [
+          /* 20:00 in London is the next day in India. */
+          { level: 'AUDITOR', name: 'TP Auditor', approved: 30, students: 30, at: new Date('2027-01-09T20:00:00Z') },
+          { level: 'DIVISION', name: 'Divisional Officer', approved: 30, students: 30, at: new Date('2027-01-15T06:00:00Z') },
+          { level: 'COEP', name: 'COEP', approved: 30, students: 30, at: new Date('2027-01-20T06:00:00Z') },
+          { level: 'HEAD_OFFICE', name: 'Sarthi / Head Office', approved: 12, students: 30, at: null },
+        ],
       }),
-    ).toBe('COEP Approved\u00a0– 10/01/2027\nSarthi / Head Office: 12/30');
+    ).toBe(
+      [
+        'TP Auditor Approved\u00a0– 10/01/2027',
+        'Divisional Officer Approved\u00a0– 15/01/2027',
+        'COEP Approved\u00a0– 20/01/2027',
+        'Sarthi / Head Office: 12/30',
+      ].join('\n'),
+    );
     expect(approvalStatusText(null)).toBe('-');
   });
 
@@ -264,18 +271,18 @@ describe('Batch Approval Status on the Batches list PDF', () => {
     const one = await read();
     expect(one.head.slice(5, 9)).toEqual(['Technology', 'Students', 'Batch Approval Status', 'Batch Execution Status']);
     expect(one.table.columns.find((c) => c.label === 'Batch Approval Status')).toMatchObject({ lines: true });
-    /* One of two approved by the Divisional Officer: still the Centre Auditor's, the next level under it. */
+    /* One of two approved by the Divisional Officer: the TP Auditor's line, then "Divisional Officer: 1/2". */
     const status = one.listed[0].approval_status;
-    expect(status).toMatchObject({ label: 'Centre Auditor Approved', next: { name: 'Divisional Officer', approved: 1, students: 2 } });
-    expect(one.cell(0)).toBe(`Centre Auditor Approved\u00a0– ${ist(status.at)}\nDivisional Officer: 1/2`);
+    expect(status.lines).toMatchObject([{ level: 'AUDITOR' }, { level: 'DIVISION', approved: 1, students: 2, at: null }]);
+    expect(one.cell(0)).toBe(`TP Auditor Approved\u00a0– ${ist(status.lines[0].at)}\nDivisional Officer: 1/2`);
     /* No students: no status. */
     expect(one.listed[1].approval_status).toBeNull();
     expect(one.cell(1)).toBe('-');
 
     await approve(second.applicationId);
     const both = await read();
-    expect(both.listed[0].approval_status.label).toBe('Divisional Officer Approved');
-    expect(both.cell(0)).toBe(`Divisional Officer Approved\u00a0– ${ist(both.listed[0].approval_status.at)}`);
+    const [auditorLine, divisionLine] = both.listed[0].approval_status.lines;
+    expect(both.cell(0)).toBe(`TP Auditor Approved\u00a0– ${ist(auditorLine.at)}\nDivisional Officer Approved\u00a0– ${ist(divisionLine.at)}`);
     /* The page still holds a date on one line in every date column, and every word of the new column on one line. */
     const layout = tableLayout(one.table);
     for (const label of ['Start date', 'End date']) expect(layout.fits(label, '00/00/0000'), label).toBe(true);

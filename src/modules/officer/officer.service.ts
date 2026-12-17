@@ -132,7 +132,7 @@ const batchDto = (b: BatchListRow, dates: boolean, approval: BatchApproval | nul
    * Batch Approval Status (program/approval.ts batchApproval): the latest level that approved all its students, and when.
    * Over every student of the batch, as every login shows it (not only those the user sees).
    */
-  approvalStatus: approval ? { ...approval, at: iso(approval.at) } : null,
+  approvalStatus: approval ? { lines: approval.lines.map((l) => ({ ...l, at: isoOrNull(l.at) })) } : null,
 });
 
 const chainDto = (c: Chain) => ({ division: c.division, coep: c.coep, headOffice: c.headOffice });
