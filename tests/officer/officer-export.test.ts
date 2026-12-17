@@ -286,13 +286,7 @@ describe('PDF of the Batches list', () => {
     const first = await inBatch();
     const second = await inBatch();
     expect((await post(`${BASE}/applications/${first}/approve`, divisionOfficer.token, {})).status).toBe(200);
-    /* Where the program is run (Asia/Kolkata): DD/MM/YYYY, HH:MM (24-hour), the day and the time held together. */
-    const ist = (at: string) => {
-      const zone = { timeZone: 'Asia/Kolkata', hourCycle: 'h23' } as const;
-      const day = new Intl.DateTimeFormat('en-GB', zone).format(new Date(at));
-      const time = new Intl.DateTimeFormat('en-GB', { ...zone, hour: '2-digit', minute: '2-digit' }).format(new Date(at));
-      return `${day},\u00a0${time}`;
-    };
+    const ist = (at: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date(at));
     const read = async (officer: TestPanelUser) => {
       const table = (await batchesPdfModel((await loadPanelUser(officer.id))!, listBatchesQuery.parse({}))).tables[0]!;
       const head = table.columns.map((c) => c.label);
@@ -312,8 +306,6 @@ describe('PDF of the Batches list', () => {
     for (const label of ['Start date', 'End date', 'Received on']) expect(layout.fits(label, '00/00/0000'), label).toBe(true);
     for (const word of ['Ongoing', 'started']) expect(layout.fits('Batch status', word), word).toBe(true);
     for (const word of forDo.cell!.split(/[ \n]/)) expect(layout.fits('Batch Approval Status', word), word).toBe(true);
-    /* Its widest word: a day with its time, never split. */
-    expect(layout.fits('Batch Approval Status', '00/00/0000,\u00a000:00')).toBe(true);
 
     expect((await post(`${BASE}/applications/${second}/approve`, divisionOfficer.token, {})).status).toBe(200);
     const after = await read(coep);

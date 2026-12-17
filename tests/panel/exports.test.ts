@@ -226,30 +226,25 @@ describe('The Batches list as Excel and PDF (GET /manage/batches/export.*)', () 
 });
 
 describe('Batch Approval Status on the Batches list PDF', () => {
-  /* A moment where the program is run (Asia/Kolkata): DD/MM/YYYY, HH:MM (24-hour), the day and the time held together. */
-  const ist = (at: string | Date) => {
-    const zone = { timeZone: 'Asia/Kolkata', hourCycle: 'h23' } as const;
-    const day = new Intl.DateTimeFormat('en-GB', zone).format(new Date(at));
-    const time = new Intl.DateTimeFormat('en-GB', { ...zone, hour: '2-digit', minute: '2-digit' }).format(new Date(at));
-    return `${day},\u00a0${time}`;
-  };
+  /* A day where the program is run (Asia/Kolkata): DD/MM/YYYY. */
+  const ist = (at: string | Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date(at));
 
-  it('the text: a line per level, "Approved", its day and 24-hour time where the program is run, "n/m" while only some; "-" without students', () => {
+  it('the text: a line per level, "Approved" and its day where the program is run, "n/m" while only some; "-" without students', () => {
     expect(
       approvalStatusText({
         lines: [
-          /* 20:00 in London is 01:30 of the next day in India; 09:05 is 14:35 (no am/pm); 18:30 is midnight, 00:00. */
+          /* 20:00 in London is the next day in India. */
           { level: 'AUDITOR', name: 'TP Auditor', approved: 30, students: 30, at: new Date('2027-01-09T20:00:00Z') },
-          { level: 'DIVISION', name: 'Divisional Officer', approved: 30, students: 30, at: new Date('2027-01-15T09:05:00Z') },
-          { level: 'COEP', name: 'COEP', approved: 30, students: 30, at: new Date('2027-01-19T18:30:00Z') },
+          { level: 'DIVISION', name: 'Divisional Officer', approved: 30, students: 30, at: new Date('2027-01-15T06:00:00Z') },
+          { level: 'COEP', name: 'COEP', approved: 30, students: 30, at: new Date('2027-01-20T06:00:00Z') },
           { level: 'HEAD_OFFICE', name: 'Sarthi / Head Office', approved: 12, students: 30, at: null },
         ],
       }),
     ).toBe(
       [
-        'TP Auditor Approved\u00a0– 10/01/2027,\u00a001:30',
-        'Divisional Officer Approved\u00a0– 15/01/2027,\u00a014:35',
-        'COEP Approved\u00a0– 20/01/2027,\u00a000:00',
+        'TP Auditor Approved\u00a0– 10/01/2027',
+        'Divisional Officer Approved\u00a0– 15/01/2027',
+        'COEP Approved\u00a0– 20/01/2027',
         'Sarthi / Head Office: 12/30',
       ].join('\n'),
     );
@@ -293,8 +288,6 @@ describe('Batch Approval Status on the Batches list PDF', () => {
     for (const label of ['Start date', 'End date']) expect(layout.fits(label, '00/00/0000'), label).toBe(true);
     expect(layout.fits('Batch Execution Status', 'Scheduled')).toBe(true);
     for (const word of one.cell(0)!.split(/[ \n]/)) expect(layout.fits('Batch Approval Status', word), word).toBe(true);
-    /* Its widest word: a day with its time, never split. */
-    expect(layout.fits('Batch Approval Status', '00/00/0000,\u00a000:00')).toBe(true);
 
     expect((await pdf('/manage/batches/export.pdf?layout=list', auditor.token)).pages).toBeGreaterThan(0);
     expect((await excel('/manage/batches/export.xlsx', auditor.token)).sheet('Batches').head).not.toContain('Batch Approval Status');

@@ -20,34 +20,25 @@ export type PdfLayout = 'list' | 'details';
 export const batchLabel = (name: string | null | undefined, code: string | null | undefined): string =>
   name ? (code ? `${name} (${code})` : name) : MISSING;
 
-const approvalClock = new Intl.DateTimeFormat('en-GB', {
-  timeZone: env.APP_TIMEZONE,
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+const approvalDay = new Intl.DateTimeFormat('en-GB', { timeZone: env.APP_TIMEZONE, day: '2-digit', month: '2-digit', year: 'numeric' });
 /*
  * A batch's Batch Approval Status as the Batches pages show it, for the column of their PDF list (PdfColumn lines): a line per
- * level, "COEP Approved – 20/01/2027, 14:35" (the day and 24-hour time of its latest approval, where the program is run) once
- * it has approved every student, "Sarthi / Head Office: 12/30" while only some; MISSING for a batch without students. As on the
- * screen, a no-break space before the dash, so a narrow column never starts a line with it, and one between the day and its
- * time, so they stay together.
+ * level, "COEP Approved – 20/01/2027" (the day of its latest approval, where the program is run) once it has approved every
+ * student, "Sarthi / Head Office: 12/30" while only some; MISSING for a batch without students. As on the screen, a no-break
+ * space before the dash, so a narrow column never starts a line with it.
  */
 export function approvalStatusText(a: BatchApproval | null | undefined): string {
   if (!a?.lines.length) return MISSING;
-  const when = (at: Date) => {
-    const p = Object.fromEntries(approvalClock.formatToParts(at).map((x) => [x.type, x.value]));
-    return `${p.day}/${p.month}/${p.year},\u00a0${p.hour}:${p.minute}`;
+  const day = (at: Date) => {
+    const p = Object.fromEntries(approvalDay.formatToParts(at).map((x) => [x.type, x.value]));
+    return `${p.day}/${p.month}/${p.year}`;
   };
-  return a.lines.map((l) => (l.at ? `${l.name} Approved\u00a0– ${when(l.at)}` : `${l.name}: ${l.approved}/${l.students}`)).join('\n');
+  return a.lines.map((l) => (l.at ? `${l.name} Approved\u00a0– ${day(l.at)}` : `${l.name}: ${l.approved}/${l.students}`)).join('\n');
 }
 /*
- * Its column of a PDF list. No fit text: one as wide as "Approved – 00/00/0000, 00:00" would leave the fit columns more than the
- * page's share (pdf.ts widthsOf), and the dates of every column would break. Its longest line makes it as wide as the widest
- * columns, and no word of it is wider than that (the widest, "00/00/0000, 00:00", is kept on one line).
+ * Its column of a PDF list. No fit text: one as wide as "Approved – 00/00/0000" would leave the fit columns more than the page's
+ * share (pdf.ts widthsOf), and the dates of every column would break. Its longest line makes it as wide as the widest columns,
+ * and no word of it is wider than that.
  */
 export const APPROVAL_STATUS_COLUMN: PdfColumn = { label: 'Batch Approval Status', lines: true };
 
