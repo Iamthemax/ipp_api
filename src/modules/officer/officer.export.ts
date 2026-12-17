@@ -3,12 +3,13 @@ import { rows, transaction } from '../../db/pool';
 import type { PanelUser } from '../../http/auth';
 import { AppError } from '../../http/errors';
 import { today } from '../../lib/dates';
-import { detailsPdf, listPdf, type PdfRecord } from '../../lib/pdf';
+import { detailsPdf, listPdf, type PdfList, type PdfRecord } from '../../lib/pdf';
 import { SHEET_MAX_ROWS, xlsxBook, type SheetRow } from '../../lib/xlsx';
+import { batchApproval } from '../../program/approval';
 import { fieldText, namesOf } from '../../program/form';
 import { loadProgram, type ProgramDocument, type ProgramField } from '../../program/masters';
 import { aadhaarInFull, formOf, type Application } from '../panel/common';
-import { batchLabel, checkPdfSize, tableOf, type PdfLayout } from '../panel/export-common';
+import { APPROVAL_STATUS_COLUMN, approvalStatusText, batchLabel, checkPdfSize, tableOf, type PdfLayout } from '../panel/export-common';
 import { STAGE_LABELS, STAGES, type BatchStatus, type Stage } from './officer.access';
 import { officerRepository as repository, type ApplicationListRow, type BatchListRow, type EventRow } from './officer.repository';
 import type { ListApplicationsQuery, ListBatchesQuery } from './officer.schemas';
@@ -395,10 +396,14 @@ export async function batchesExport(user: PanelUser, q: ListBatchesQuery): Promi
   return { fileName: `IPP_Officer_Batches_${today()}.xlsx`, data: await book('Batches', sheet) };
 }
 
-/* The same as a PDF table of the columns the list shows (IPP_Officer_Batches_YYYY-MM-DD.pdf). */
-export async function batchesPdf(user: PanelUser, q: ListBatchesQuery): Promise<{ fileName: string; data: Buffer }> {
+/*
+ * The same as a PDF table of the columns the list shows, Batch Approval Status before Batch status as there (counted over every
+ * student of the batch, as on the screen). Exported for its test.
+ */
+export async function batchesPdfModel(user: PanelUser, q: ListBatchesQuery): Promise<PdfList> {
   const { items } = await batchRows(user, q);
   checkPdfSize(items.length, 'list');
+  const approval = await batchApproval(items.map((b) => b.id));
   const table = tableOf(
     [
       { label: '#', weight: 3 },
@@ -407,7 +412,9 @@ export async function batchesPdf(user: PanelUser, q: ListBatchesQuery): Promise<
       { label: 'District', fit: 'District' },
       'Centre',
       { label: 'Students', weight: 7, fit: 'Students' },
-      'Batch status',
+      APPROVAL_STATUS_COLUMN,
+      /* Its longest word on one line ("Ongoing", never "Ongoi" over "ng"), beside the wide Batch Approval Status. */
+      { label: 'Batch status', fit: 'Ongoing' },
       /* A date on one line ("14/12/2026", never "14/12/20" over "26"); Received on breaks between its day and time. */
       { label: 'Start date', weight: 8, fit: '00/00/0000' },
       { label: 'End date', weight: 8, fit: '00/00/0000' },
@@ -422,6 +429,7 @@ export async function batchesPdf(user: PanelUser, q: ListBatchesQuery): Promise<
       text(b.districtName),
       text(b.centreName),
       `${b.students} / ${b.size}`,
+      approvalStatusText(approval.get(b.id)),
       BATCH_STATUS[b.status] ?? b.status,
       day(b.startDate),
       day(b.endDate),
@@ -430,6 +438,9 @@ export async function batchesPdf(user: PanelUser, q: ListBatchesQuery): Promise<
       dateTime(b.receivedAt),
     ]),
   );
-  const lines = [`${items.length} batch${items.length === 1 ? '' : 'es'}`];
-  return { fileName: `IPP_Officer_Batches_${today()}.pdf`, data: await listPdf({ title: 'Officer batches', lines, tables: [table] }) };
+  return { title: 'Officer batches', lines: [`${items.length} batch${items.length === 1 ? '' : 'es'}`], tables: [table] };
+}
+/* IPP_Officer_Batches_YYYY-MM-DD.pdf. */
+export async function batchesPdf(user: PanelUser, q: ListBatchesQuery): Promise<{ fileName: string; data: Buffer }> {
+  return { fileName: `IPP_Officer_Batches_${today()}.pdf`, data: await listPdf(await batchesPdfModel(user, q)) };
 }

@@ -1,7 +1,9 @@
+import { env } from '../../config/env';
 import { one, type Db, pool } from '../../db/pool';
 import { AppError } from '../../http/errors';
 import { PDF_MAX_RECORDS, PDF_MAX_ROWS, PDF_TOO_LARGE, type PdfColumn, type PdfTable } from '../../lib/pdf';
 import type { Sheet, SheetRow } from '../../lib/xlsx';
+import type { BatchApproval } from '../../program/approval';
 import { APPLICATION_STAGES, STAGES, type ApplicationStage, type Stage } from '../../program/constants';
 import type { StudentListQuery } from './students.schemas';
 
@@ -17,6 +19,26 @@ export type PdfLayout = 'list' | 'details';
 /* A batch as every export names it: "Pune Batch 1 (IPP-B-0001)"; the name alone without a code, MISSING without a name. */
 export const batchLabel = (name: string | null | undefined, code: string | null | undefined): string =>
   name ? (code ? `${name} (${code})` : name) : MISSING;
+
+const approvalDay = new Intl.DateTimeFormat('en-GB', { timeZone: env.APP_TIMEZONE, day: '2-digit', month: '2-digit', year: 'numeric' });
+/*
+ * A batch's Batch Approval Status as the Batches pages show it, for the column of their PDF list (PdfColumn lines): the level and
+ * the day of its latest approval where the program is run, "COEP Approved – 20/01/2027", and on a line of its own how far the
+ * next level has got, "Sarthi / Head Office: 12/30"; MISSING for a batch without students. As on the screen, a no-break space
+ * before the dash, so a narrow column never starts a line with it.
+ */
+export function approvalStatusText(a: BatchApproval | null | undefined): string {
+  if (!a) return MISSING;
+  const p = Object.fromEntries(approvalDay.formatToParts(a.at).map((x) => [x.type, x.value]));
+  const line = `${a.label}\u00a0– ${p.day}/${p.month}/${p.year}`;
+  return a.next ? `${line}\n${a.next.name}: ${a.next.approved}/${a.next.students}` : line;
+}
+/*
+ * Its column of a PDF list. No fit text: one as wide as "Approved – 00/00/0000" would leave the fit columns more than the page's
+ * share (pdf.ts widthsOf), and the dates of every column would break. Its longest line makes it as wide as the widest columns,
+ * and no word of it is wider than that.
+ */
+export const APPROVAL_STATUS_COLUMN: PdfColumn = { label: 'Batch Approval Status', lines: true };
 
 /* Refused when a PDF would be too long to be of use: the Excel workbook holds them all. */
 export function checkPdfSize(rows: number, layout: PdfLayout) {

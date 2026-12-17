@@ -1,7 +1,7 @@
 import { env } from '../../config/env';
 import type { PanelUser } from '../../http/auth';
 import { today } from '../../lib/dates';
-import { listPdf } from '../../lib/pdf';
+import { listPdf, type PdfList } from '../../lib/pdf';
 import { SHEET_MAX_ROWS, xlsxBook } from '../../lib/xlsx';
 import { STAGE_STATUS, type DeliveryMode } from '../../program/constants';
 import { shownBatch, type FinalShownAs } from '../../program/final-view';
@@ -9,7 +9,7 @@ import { removalRecords } from './batch-removals.service';
 import type { RemovalListQuery } from './batch-removals.schemas';
 import type { BatchExecution, BatchListQuery } from './batches.schemas';
 import { listBatches } from './batches.service';
-import { batchLabel, checkPdfSize, fileName, MISSING, sheetOf, tableOf } from './export-common';
+import { APPROVAL_STATUS_COLUMN, approvalStatusText, batchLabel, checkPdfSize, fileName, MISSING, sheetOf, tableOf } from './export-common';
 
 /*
  * The Excel and PDF of the lists that are not of students: the Batches list and the Batch removals records. Each is every
@@ -146,8 +146,8 @@ export async function batchesExcel(q: BatchListQuery, user: PanelUser, as: Final
   return { fileName: fileName('IPP_Batches', today(), 'xlsx'), data: await xlsxBook([sheetOf('Batches', BATCH_HEADINGS, body)]) };
 }
 
-/* The PDF list: the columns the Batches page shows. */
-export async function batchesPdf(q: BatchListQuery, user: PanelUser, as: FinalShownAs): Promise<ExportFile> {
+/* The PDF list: the columns the Batches page shows, Batch Approval Status before the batch's status as there. Exported for its test. */
+export async function batchesPdfModel(q: BatchListQuery, user: PanelUser, as: FinalShownAs): Promise<PdfList> {
   const list = await batchRows(q, user, as);
   checkPdfSize(list.length, 'list');
   const table = tableOf(
@@ -159,7 +159,9 @@ export async function batchesPdf(q: BatchListQuery, user: PanelUser, as: FinalSh
       'Centre',
       { label: 'Technology', fit: 'Technology' },
       { label: 'Students', weight: 7, fit: 'Students' },
-      'Batch Execution Status',
+      APPROVAL_STATUS_COLUMN,
+      /* Its longest word on one line ("Scheduled", never "Schedule" over "d"), beside the wide Batch Approval Status. */
+      { label: 'Batch Execution Status', fit: 'Scheduled' },
       'Where the students are',
       /* A date on one line ("14/12/2026", never "14/12/20" over "26"). */
       { label: 'Start date', weight: 8, fit: '00/00/0000' },
@@ -173,14 +175,17 @@ export async function batchesPdf(q: BatchListQuery, user: PanelUser, as: FinalSh
       text(b.centre.name),
       technologyOf(b),
       `${b.students} / ${b.size}`,
+      approvalStatusText(b.approval_status),
       statusOf(b.run),
       placesOf(b),
       day(b.start_date),
       day(b.end_date),
     ]),
   );
-  const data = await listPdf({ title: 'Batches', lines: [`${list.length} batch${list.length === 1 ? '' : 'es'}`], tables: [table] });
-  return { fileName: fileName('IPP_Batches', today(), 'pdf'), data };
+  return { title: 'Batches', lines: [`${list.length} batch${list.length === 1 ? '' : 'es'}`], tables: [table] };
+}
+export async function batchesPdf(q: BatchListQuery, user: PanelUser, as: FinalShownAs): Promise<ExportFile> {
+  return { fileName: fileName('IPP_Batches', today(), 'pdf'), data: await listPdf(await batchesPdfModel(q, user, as)) };
 }
 
 /* ------------------------------------------------------------------------------------------------------- batch removals */

@@ -46,6 +46,17 @@ user's own grant or denial on Users (`user_permissions`); no role has it until t
 sees them. The officer exports are not changed by it.
 A Divisional Officer's districts: `panel_user_districts` (Users page, Super Admin only).
 
+Batch Approval Status (`approvalStatus` on GET /batches and /batches/:id; `approval_status` on the centre's /manage/batches;
+program/approval.ts `batchApproval`): the latest level that has approved every student now in the batch, and when (the
+latest of those approvals), e.g. "COEP Approved". Until an officer level has approved them all it is "Centre Auditor
+Approved" (the Auditor's latest approval or sending on of one of them; the batch's creation if none is recorded). An approval
+counts while not cleared, also after a later rejection; a level switched off approves nobody (MOVE is no approval). `next` is
+a level after it that has approved some of them, not all yet. Counted over every student of the batch, whatever the user may
+see, so every login shows the same. Read only: worked out from `approval_events`, nothing is stored. The PDF of the Batches
+list (the centre's /manage/batches/export.pdf and the officers' /batches/export.pdf) has it as a column in the same place,
+"COEP Approved – 20/01/2027" with the next level on a line of its own (export-common `approvalStatusText`); the Excel
+workbooks do not.
+
 A batch's district is its students' district (all of one; the centre's only when none of them has one), not the centre's,
 and the Divisional Officer of that district decides it. So students of another district than their centre's go in a batch of
 their own. Kept so on purpose (decided 2026-12-12), not an oversight.

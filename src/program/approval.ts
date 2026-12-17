@@ -278,6 +278,91 @@ export async function batchProgress(ids: string[], db: Db = pool): Promise<Map<s
   return out;
 }
 
+/* ------------------------------------------------------------------------------------------ the batch's approval status */
+
+/*
+ * Batch Approval Status, on the Batches list of every login (the centre's, and the officers' and the Super Admin's): the
+ * latest level that has approved every student now in the batch, and when (the latest of its approvals of them).
+ *
+ * - All students: a level that has approved some of them but not all yet is not the batch's; it is told as next (COEP:
+ *   12/30). Until an officer level has approved them all, the batch is the Centre Auditor's: the latest time the Auditor
+ *   approved one of its students or sent them on (the batch's creation when no such approval is recorded).
+ * - A student's approval at a level counts while it is not cleared (Clear History), also after a later rejection: the batch
+ *   keeps showing its latest approval (a rejection shows in Where it is now and Rejected).
+ * - A level that is switched off approves nobody, so it is never the batch's; MOVE (the final decision changed hands) is no
+ *   approval.
+ * - The same for everybody: counted over every student of the batch, whatever the user may see of it. Read only.
+ */
+export const APPROVAL_LEVELS = ['AUDITOR', 'DIVISION', 'COEP', 'HEAD_OFFICE', 'ADMIN'] as const;
+export type ApprovalLevel = (typeof APPROVAL_LEVELS)[number];
+export const APPROVAL_LEVEL_NAME: Readonly<Record<ApprovalLevel, string>> = {
+  AUDITOR: 'Centre Auditor',
+  DIVISION: 'Divisional Officer',
+  COEP: 'COEP',
+  HEAD_OFFICE: 'Sarthi / Head Office',
+  /* The Super Admin's final approval while Head Office was off: no longer reached (OFFICER_STAGES). */
+  ADMIN: 'Super Admin',
+};
+export interface BatchApproval {
+  level: ApprovalLevel;
+  /* "COEP Approved". */
+  label: string;
+  at: Date;
+  /* The next level that has approved some of the students, not all yet; null = none. */
+  next: { level: ApprovalLevel; name: string; approved: number; students: number } | null;
+}
+
+/* The approval status of each batch (null = it has no students). */
+export async function batchApproval(ids: string[], db: Db = pool): Promise<Map<string, BatchApproval | null>> {
+  const out = new Map<string, BatchApproval | null>(ids.map((id) => [id, null]));
+  if (!ids.length) return out;
+  /* Per batch and level: how many of its students that level has approved (not cleared), and its latest approval of them. */
+  const found = await rows<{
+    batch_id: string;
+    students: number;
+    created_at: Date;
+    level: ApprovalLevel | null;
+    approved: number;
+    at: Date | null;
+  }>(
+    `WITH m AS (SELECT p.id, p.batch_id FROM applications p WHERE p.batch_id = ANY($1::uuid[]) AND p.deleted_at IS NULL),
+          s AS (SELECT b.id AS batch_id, b.created_at, (SELECT count(*)::int FROM m WHERE m.batch_id = b.id) AS students
+                  FROM batches b WHERE b.id = ANY($1::uuid[])),
+          a AS (SELECT m.batch_id, m.id,
+                       CASE WHEN e.from_stage IN ('AUDITOR', 'BATCH') THEN 'AUDITOR' ELSE e.from_stage END AS level,
+                       max(e.created_at) AS at
+                  FROM m JOIN approval_events e ON e.application_id = m.id
+                 WHERE e.cleared_at IS NULL AND e.action = 'APPROVE'
+                 GROUP BY 1, 2, 3)
+     SELECT s.batch_id, s.students, s.created_at, a.level, count(a.id)::int AS approved, max(a.at) AS at
+       FROM s LEFT JOIN a ON a.batch_id = s.batch_id
+      GROUP BY s.batch_id, s.students, s.created_at, a.level`,
+    [ids],
+    db,
+  );
+  const batches = new Map<string, { students: number; created: Date; levels: Map<string, { approved: number; at: Date }> }>();
+  for (const r of found) {
+    const b = batches.get(r.batch_id) ?? { students: r.students, created: r.created_at, levels: new Map() };
+    if (r.level && r.at) b.levels.set(r.level, { approved: r.approved, at: r.at });
+    batches.set(r.batch_id, b);
+  }
+  for (const [id, b] of batches) {
+    if (!b.students) continue;
+    const approved = (l: ApprovalLevel) => b.levels.get(l)?.approved ?? 0;
+    /* The highest officer level that has approved them all; else the Centre Auditor. */
+    let level: ApprovalLevel = 'AUDITOR';
+    for (const l of APPROVAL_LEVELS) if (l !== 'AUDITOR' && approved(l) >= b.students) level = l;
+    const after = APPROVAL_LEVELS.slice(APPROVAL_LEVELS.indexOf(level) + 1).find((l) => approved(l) > 0);
+    out.set(id, {
+      level,
+      label: `${APPROVAL_LEVEL_NAME[level]} Approved`,
+      at: b.levels.get(level)?.at ?? b.created,
+      next: after ? { level: after, name: APPROVAL_LEVEL_NAME[after], approved: approved(after), students: b.students } : null,
+    });
+  }
+  return out;
+}
+
 /* Records the move an officer made in Sarthi, at the time it was made (inside the transaction that repeats it here). */
 export async function recordOfficerMove(
   db: Db,
